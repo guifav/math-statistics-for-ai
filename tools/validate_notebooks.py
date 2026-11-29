@@ -139,6 +139,18 @@ TAREFA_PROSE_LEAK_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Rule 17: raw Python exercise scaffold saved in a markdown cell outside a
+# fenced code block (a `# TAREFA DO ALUNO` comment line with a single `#`,
+# or `TAREFA DO ALUNO` paired with a `= None` placeholder assignment).
+# Legitimate markdown subheadings like `### TAREFA DO ALUNO Exercicio 1`
+# (2+ `#`) and fenced ```python examples are allowed.
+MD_RAW_TAREFA_COMMENT_RE = re.compile(r"^\s*#(?!#)[ \t]*TAREFA DO ALUNO\b", re.M)
+MD_NONE_ASSIGN_RE = re.compile(r"=\s*None\b")
+
+# Rule 18: absolute temporary paths (`/tmp/` or `/private/tmp/`) are not
+# portable (especially on Windows) and must not appear in notebook cells.
+ABS_TMP_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])/(?:private/)?tmp/")
+
 
 def _first_line_has_glued_lang(first_line: str) -> bool:
     """Detect `lang` glued to identifier on a fence opener.
@@ -397,6 +409,13 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             )
         if TEMP_SESSION_PATH in text or LEGACY_WORKDIR in text:
             errors.append(f"{path}: cell {cell_index}: contains temporary generation path")
+        # Rule 18: forbid non-portable absolute /tmp/ and /private/tmp/ paths.
+        tmp_match = ABS_TMP_PATH_RE.search(text)
+        if tmp_match:
+            errors.append(
+                f"{path}: cell {cell_index}: contains non-portable temporary path "
+                f"({tmp_match.group(0)!r})"
+            )
         for match in NOTEBOOK_REF_RE.finditer(text):
             notebook_name = match.group(1)
             if notebook_name not in notebook_names:
@@ -411,6 +430,15 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 errors.append(
                     f"{path}: cell {cell_index}: invalid cell id {cell_id!r} "
                     f"(must match ^[a-zA-Z0-9_-]+$)"
+                )
+
+        # Rule 16: nbformat 4.5 forbids code-only keys on non-code cells.
+        if cell_type != "code":
+            forbidden_keys = [k for k in ("execution_count", "outputs") if k in cell]
+            if forbidden_keys:
+                errors.append(
+                    f"{path}: cell {cell_index}: {cell_type} cell must not carry "
+                    f"code-only keys ({', '.join(forbidden_keys)})"
                 )
 
         # Rule 1: consecutive duplicate markdown cells.
@@ -434,6 +462,18 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             # comments inside a ` ```python `` block start with `# ` and would
             # otherwise be misread as markdown headings.
             text_no_fences = FENCE_BLOCK_RE.sub("", text)
+
+            # Rule 17: markdown cell containing a raw Python exercise scaffold
+            # outside a fenced code block (single-`#` comment starting with
+            # `TAREFA DO ALUNO`, or `TAREFA DO ALUNO` combined with `= None`).
+            if MD_RAW_TAREFA_COMMENT_RE.search(text_no_fences) or (
+                "TAREFA DO ALUNO" in text_no_fences
+                and MD_NONE_ASSIGN_RE.search(text_no_fences)
+            ):
+                errors.append(
+                    f"{path}: cell {cell_index}: markdown cell contains raw Python "
+                    f"exercise scaffold outside a code fence (should be a code cell)"
+                )
 
             # Rule 8: heading marker glued to non-heading content on the
             # same line — fingerprint of the newline-stripping corruption.

@@ -132,10 +132,10 @@ TAREFA_GLUED_OR_PLURAL_RE = re.compile(
     r"[A-Za-zÀ-ÿ]TAREFA DO ALUNO|TAREFA DO ALUNO[sS]\b"
 )
 TAREFA_PROSE_LEAK_RE = re.compile(
-    r"\bMUNDO\s+TAREFA DO ALUNO\b"
-    r"|\bTAREFA DO ALUNO\s+(?:o|a|os|as|texto|mundo|conjunto|modelo|vocabulario|vocabulário|range|ml)\b"
-    r"|\bde\s+TAREFA DO ALUNO\s+[A-Za-zÀ-ÿ]"
-    r"|\bcomplete\s+os?\s+TAREFA DO ALUNO\b",
+    r"\bMUNDO[ \t]+TAREFA DO ALUNO\b"
+    r"|\bTAREFA DO ALUNO[ \t]+(?:o|a|os|as|texto|mundo|conjunto|modelo|vocabulario|vocabulário|range|ml)\b"
+    r"|\bde[ \t]+TAREFA DO ALUNO[ \t]+[A-Za-zÀ-ÿ]"
+    r"|\bcomplete[ \t]+os?[ \t]+TAREFA DO ALUNO\b",
     re.IGNORECASE,
 )
 

@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 58
-- **Celulas:** 2571 (1662 markdown, 909 codigo)
+- **Celulas:** 2579 (1665 markdown, 914 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (47/58 notebooks, sem PyTorch/MLOps):
+- Ambiente leve (44/58 notebooks, sem PyTorch/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -152,9 +152,9 @@ python3 -m unittest discover -s tests -v
 |---|---:|---|
 | [`5A_1_cnn_fundamentos.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_1_cnn_fundamentos.ipynb) | 43 | Convolucao, pooling, feature maps, receptive field e blocos de CNNs. |
 | [`5A_2_classificacao_imagens.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb) | 35 | Dados de imagem, augmentations, desbalanceamento, avaliacao e interpretabilidade. |
-| [`5A_3_deteccao_objetos.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_3_deteccao_objetos.ipynb) | 41 | Bounding boxes, IoU, NMS, anchor boxes, YOLO, R-CNN e metricas de deteccao. |
-| [`5A_4_segmentacao.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_4_segmentacao.ipynb) | 38 | Segmentacao semantica, instance segmentation, panoptic segmentation, U-Net e metricas. |
-| [`5A_5_vision_transformers.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb) | 34 | Patches, self-attention visual, ViT, Swin, DETR e modelos vision-language. |
+| [`5A_3_deteccao_objetos.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_3_deteccao_objetos.ipynb) | 44 | Bounding boxes, IoU, NMS, anchor boxes, YOLO, R-CNN e metricas de deteccao. |
+| [`5A_4_segmentacao.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_4_segmentacao.ipynb) | 40 | Segmentacao semantica, instance segmentation, panoptic segmentation, U-Net e metricas. |
+| [`5A_5_vision_transformers.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb) | 37 | Patches, self-attention visual, ViT, Swin, DETR e modelos vision-language. |
 
 #### 05B - NLP
 
@@ -209,7 +209,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (47/58 notebooks, com Jupyter e sem PyTorch/MLOps); `requirements.txt` adiciona `torch`, `torchvision` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (44/58 notebooks, com Jupyter e sem PyTorch/MLOps); `requirements.txt` adiciona `torch`, `torchvision` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

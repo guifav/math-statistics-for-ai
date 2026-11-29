@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (54/58 notebooks, sem PyTorch):
+- Ambiente leve (51/58 notebooks, sem PyTorch/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -62,6 +62,7 @@ python -m pip install -r requirements-base.txt
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
+python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.0,<4' 'skops>=0.10,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -69,6 +70,7 @@ python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https:/
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
+python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.0,<4' 'skops>=0.10,<1'
 ```
 
 Depois, abra o Jupyter Lab:

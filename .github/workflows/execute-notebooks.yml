@@ -65,7 +65,9 @@ jobs:
           TARGET_FILE="${RUNNER_TEMP}/target_notebooks.nul"
           : > "${TARGET_FILE}"
           TORCH_REGEX='(^|/)(4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5D_4_dl_series_temporais)\.ipynb$'
+          MLOPS_REGEX='(^|/)notebooks/06-mlops/.*\.ipynb$'
           NEEDS_TORCH="false"
+          NEEDS_MLOPS="false"
           TARGET_MODE=""
           TARGET_MODULE=""
 
@@ -85,18 +87,25 @@ jobs:
               if [[ "${nb}" =~ ${TORCH_REGEX} ]]; then
                 NEEDS_TORCH="true"
               fi
+              if [[ "${nb}" =~ ${MLOPS_REGEX} ]]; then
+                NEEDS_MLOPS="true"
+              fi
             done < "${TARGET_FILE}"
             TARGET_MODE="files"
           else
             TARGET_MODULE="${INPUT_MODULE:-00-matematica}"
             if [[ "${TARGET_MODULE}" == "all" ]]; then
               NEEDS_TORCH="true"
+              NEEDS_MLOPS="true"
               TARGET_MODE="all"
             else
               find "notebooks/${TARGET_MODULE}" -name '*.ipynb' -print0 | sort -z > "${TARGET_FILE}"
               while IFS= read -r -d '' nb; do
                 if [[ "${nb}" =~ ${TORCH_REGEX} ]]; then
                   NEEDS_TORCH="true"
+                fi
+                if [[ "${nb}" =~ ${MLOPS_REGEX} ]]; then
+                  NEEDS_MLOPS="true"
                 fi
               done < "${TARGET_FILE}"
               TARGET_MODE="module"
@@ -107,9 +116,11 @@ jobs:
             echo "mode=${TARGET_MODE}"
             echo "module=${TARGET_MODULE}"
             echo "needs_torch=${NEEDS_TORCH}"
+            echo "needs_mlops=${NEEDS_MLOPS}"
           } >> "${GITHUB_OUTPUT}"
           echo "Target mode: ${TARGET_MODE}"
           echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
+          echo "Needs MLOps stack: ${NEEDS_MLOPS}"
           if [[ -s "${TARGET_FILE}" ]]; then
             echo "Notebooks alvo:"
             while IFS= read -r -d '' nb; do
@@ -127,6 +138,12 @@ jobs:
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu \
             'torch>=2.2,<3' 'torchvision>=0.17,<1'
+
+      - name: Install MLOps stack (when required)
+        if: steps.targets.outputs.needs_mlops == 'true'
+        run: |
+          python -m pip install \
+            'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.0,<4' 'skops>=0.10,<1'
 
       - name: Register Jupyter kernel
         run: python -m ipykernel install --user --name python3

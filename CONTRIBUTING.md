@@ -64,13 +64,18 @@ jupyter lab notebooks
 
 ## Validacao obrigatoria
 
+O repositorio aplica dois niveis complementares de verificacao no CI:
+
+### 1. Validacao leve (obrigatoria em todo PR)
+
 Antes de abrir um pull request, execute:
 
 ```bash
 python3 tools/validate_notebooks.py
 ```
 
-O validador verifica:
+O validador (workflow `Validate notebooks`, check `validate`) verifica rapidamente
+todos os notebooks sem executar o kernel:
 
 - JSON valido nos notebooks.
 - Cabecalho padrao na primeira celula.
@@ -81,6 +86,31 @@ O validador verifica:
 - Ausencia de placeholders genericos e caminhos temporarios.
 - Ausencia de outputs de erro (`output_type: error`) versionados.
 - Celulas com tag `exercise` sem `solution` permanecem sem outputs.
+
+### 2. Gate de execucao (notebooks alterados e dependencias)
+
+Em pull requests que alteram notebooks (`notebooks/**/*.ipynb`), arquivos
+`requirements*.txt` ou o proprio runner (`tools/run_notebooks.py`), o workflow
+`Execute changed notebooks` executa os notebooks afetados de ponta a ponta em
+modo estrito e sem gravar alteracoes no checkout. Quando o PR nao altera nenhum
+notebook (por exemplo, apenas dependencias), o CI executa um smoke test minimo.
+
+Para reproduzir localmente o que o CI executa **sem modificar os arquivos `.ipynb`**:
+
+```bash
+python3 tools/run_notebooks.py --strict --no-write --files notebooks/<modulo>/<arquivo>.ipynb
+```
+
+Para **atualizar os outputs versionados** antes do commit (reescrevendo o `.ipynb`
+com a execucao limpa e removendo outputs de celulas `exercise` sem `solution`),
+rode o runner sem `--no-write`:
+
+```bash
+python3 tools/run_notebooks.py --strict --single notebooks/<modulo>/<arquivo>.ipynb
+```
+
+Use `--report <caminho>` se quiser salvar o relatorio JSONL em outro destino
+(padrao: `.nb_run_report.jsonl`, ignorado pelo `.gitignore`).
 
 ## Politica de notebooks
 

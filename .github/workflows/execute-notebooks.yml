@@ -1,0 +1,167 @@
+name: Execute changed notebooks
+
+on:
+  pull_request:
+    paths:
+      - "notebooks/**/*.ipynb"
+      - "requirements*.txt"
+      - "tools/run_notebooks.py"
+      - ".github/workflows/execute-notebooks.yml"
+  workflow_dispatch:
+    inputs:
+      module:
+        description: "Modulo a executar (ou 'all' para todo o curriculo)"
+        required: false
+        default: "00-matematica"
+        type: choice
+        options:
+          - 00-matematica
+          - 01-estatistica
+          - 02-data-science
+          - 03-machine-learning
+          - 04-deep-learning
+          - 05-dominios-aplicados
+          - 06-mlops
+          - all
+      timeout:
+        description: "Timeout por celula em segundos"
+        required: false
+        default: "300"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: execute-notebooks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Resolve target notebooks and dependencies
+        id: targets
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          INPUT_MODULE: ${{ inputs.module }}
+        run: |
+          set -euo pipefail
+          TARGET_FILE="${RUNNER_TEMP}/target_notebooks.txt"
+          : > "${TARGET_FILE}"
+          TORCH_REGEX='(^|/)(4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5D_4_dl_series_temporais)\.ipynb$'
+          NEEDS_TORCH="false"
+
+          TARGET_MODE=""
+          TARGET_MODULE=""
+
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            while IFS= read -r nb; do
+              if [[ -n "${nb}" && -f "${nb}" ]]; then
+                echo "${nb}" >> "${TARGET_FILE}"
+              fi
+            done < <(git diff --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb')
+
+            if [[ ! -s "${TARGET_FILE}" ]]; then
+              echo "Nenhum notebook alterado neste PR; executando smoke test minimo."
+              echo "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml.ipynb" > "${TARGET_FILE}"
+            fi
+
+            if grep -Eq "${TORCH_REGEX}" "${TARGET_FILE}"; then
+              NEEDS_TORCH="true"
+            fi
+            TARGET_MODE="files"
+          else
+            TARGET_MODULE="${INPUT_MODULE:-00-matematica}"
+            if [[ "${TARGET_MODULE}" == "all" ]]; then
+              NEEDS_TORCH="true"
+              TARGET_MODE="all"
+            else
+              find "notebooks/${TARGET_MODULE}" -name '*.ipynb' | sort > "${TARGET_FILE}"
+              if grep -Eq "${TORCH_REGEX}" "${TARGET_FILE}"; then
+                NEEDS_TORCH="true"
+              fi
+              TARGET_MODE="module"
+            fi
+          fi
+
+          {
+            echo "mode=${TARGET_MODE}"
+            echo "module=${TARGET_MODULE}"
+            echo "needs_torch=${NEEDS_TORCH}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Target mode: ${TARGET_MODE}"
+          echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
+          if [[ -s "${TARGET_FILE}" ]]; then
+            echo "Notebooks alvo:"
+            cat "${TARGET_FILE}"
+          fi
+
+      - name: Install base dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-base.txt
+
+      - name: Install PyTorch CPU-only (when required)
+        if: steps.targets.outputs.needs_torch == 'true'
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu \
+            'torch>=2.2,<3' 'torchvision>=0.17,<1'
+
+      - name: Register Jupyter kernel and execute notebooks
+        shell: bash
+        env:
+          TARGET_MODE: ${{ steps.targets.outputs.mode }}
+          TARGET_MODULE: ${{ steps.targets.outputs.module }}
+          TIMEOUT: ${{ inputs.timeout || '300' }}
+        run: |
+          set -euo pipefail
+          python -m ipykernel install --user --name python3
+
+          if [[ "${TARGET_MODE}" == "files" ]]; then
+            mapfile -t NOTEBOOKS < "${RUNNER_TEMP}/target_notebooks.txt"
+            python tools/run_notebooks.py \
+              --strict \
+              --no-write \
+              --timeout "${TIMEOUT}" \
+              --report .nb_run_report.jsonl \
+              --files "${NOTEBOOKS[@]}"
+          elif [[ "${TARGET_MODE}" == "module" ]]; then
+            python tools/run_notebooks.py \
+              --strict \
+              --no-write \
+              --timeout "${TIMEOUT}" \
+              --report .nb_run_report.jsonl \
+              --module "${TARGET_MODULE}"
+          else
+            python tools/run_notebooks.py \
+              --strict \
+              --no-write \
+              --timeout "${TIMEOUT}" \
+              --report .nb_run_report.jsonl
+          fi
+
+      - name: Verify notebooks checkout remained clean
+        run: git diff --exit-code -- notebooks/
+
+      - name: Upload execution report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nb-run-report
+          path: .nb_run_report.jsonl
+          if-no-files-found: ignore

@@ -140,16 +140,134 @@ TAREFA_PROSE_LEAK_RE = re.compile(
 )
 
 # Rule 17: raw Python exercise scaffold saved in a markdown cell outside a
-# fenced code block (a `# TAREFA DO ALUNO` comment line with a single `#`,
-# or `TAREFA DO ALUNO` paired with a `= None` placeholder assignment).
-# Legitimate markdown subheadings like `### TAREFA DO ALUNO Exercicio 1`
-# (2+ `#`) and fenced ```python examples are allowed.
+# fenced code block and outside inline code spans.
+# Triggers on:
+#   (a) a raw Python `var = None` assignment anywhere in a cell mentioning
+#       `TAREFA DO ALUNO`, or `= None` on the same line as `TAREFA DO ALUNO`;
+#   (b) a single-`#` comment line `# TAREFA DO ALUNO` with Python-scaffold
+#       evidence (`# TAREFA DO ALUNO:`, a second single-`#` comment line, or
+#       a raw Python assignment line).
+# Pure markdown headings (`# TAREFA DO ALUNO` + prose, `### TAREFA DO ALUNO`),
+# inline code spans (`` `x = None` ``), and fenced blocks (``` / ~~~ / ````)
+# are allowed.
 MD_RAW_TAREFA_COMMENT_RE = re.compile(r"^\s*#(?!#)[ \t]*TAREFA DO ALUNO\b", re.M)
+MD_RAW_TAREFA_COLON_RE = re.compile(r"^\s*#(?!#)[ \t]*TAREFA DO ALUNO[ \t]*:", re.M)
+MD_SINGLE_HASH_LINE_RE = re.compile(r"^\s*#(?!#)[ \t]*\S", re.M)
+MD_RAW_ASSIGN_RE = re.compile(
+    r"^\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*=(?!=)", re.M
+)
+MD_RAW_NONE_ASSIGN_RE = re.compile(
+    r"^\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*=\s*None\b", re.M
+)
 MD_NONE_ASSIGN_RE = re.compile(r"=\s*None\b")
+COMMONMARK_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
-# Rule 18: absolute temporary paths (`/tmp/` or `/private/tmp/`) are not
-# portable (especially on Windows) and must not appear in notebook cells.
-ABS_TMP_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])/(?:private/)?tmp/")
+# Rule 18: absolute temporary paths (`/tmp`, `/tmp/...`, `/private/tmp`,
+# `/private/tmp/...`) are not portable (especially on Windows) and must not
+# appear in notebook cells. Relative paths (`./tmp/...`, `../tmp/...`,
+# `dir/tmp/...`), URLs (`https://example.com/tmp/...`), and sibling names
+# (`/tmp_other`) are allowed.
+ABS_TMP_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:/\-])/(?:private/)?tmp(?:/|(?=['\"`\s\)\],;]|$))"
+)
+
+
+def _strip_markdown_fences(text: str) -> str:
+    """Remove CommonMark fenced code blocks (backticks or tildes, length >= 3).
+
+    Tracks the opening fence character and length `n` so nested shorter fences
+    (e.g. ``` inside ````) and mismatched characters (~~~ inside ```) do not
+    close the outer fence prematurely.
+    """
+    kept: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
+    for line in text.splitlines():
+        if fence_char is None:
+            m = COMMONMARK_FENCE_OPEN_RE.match(line)
+            if m:
+                marker, info = m.group(1), m.group(2)
+                # CommonMark §4.5: backtick fence info strings cannot contain '`'.
+                if marker[0] == "`" and "`" in info:
+                    kept.append(line)
+                else:
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                continue
+            kept.append(line)
+        else:
+            stripped = line.lstrip(" ")
+            indent = len(line) - len(stripped)
+            if indent <= 3 and stripped.startswith(fence_char * fence_len):
+                rest = stripped.lstrip(fence_char)
+                if not rest.strip(" \t"):
+                    fence_char = None
+                    fence_len = 0
+    return "\n".join(kept)
+
+
+def _strip_markdown_inline_code(text: str) -> str:
+    """Remove CommonMark inline code spans (`...`, ``...``, etc.)."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "`":
+            j = i
+            while j < n and text[j] == "`":
+                j += 1
+            tick_len = j - i
+            k = j
+            closed = False
+            while k < n:
+                if text[k] == "`":
+                    m = k
+                    while m < n and text[m] == "`":
+                        m += 1
+                    if m - k == tick_len:
+                        out.append(" ")
+                        i = m
+                        closed = True
+                        break
+                    k = m
+                else:
+                    k += 1
+            if not closed:
+                out.append(text[i:j])
+                i = j
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def _md_has_raw_exercise_scaffold(text: str) -> bool:
+    """Rule 17: detect raw Python exercise scaffolds saved as markdown."""
+    plain = _strip_markdown_inline_code(_strip_markdown_fences(text))
+    if "TAREFA DO ALUNO" not in plain:
+        return False
+
+    # (a) Raw Python `var = None` assignment in the cell, or `= None` on the
+    # same line as `TAREFA DO ALUNO` (e.g. `ACF.= None # TAREFA DO ALUNO`).
+    if MD_RAW_NONE_ASSIGN_RE.search(plain):
+        return True
+    for line in plain.splitlines():
+        if "TAREFA DO ALUNO" in line and MD_NONE_ASSIGN_RE.search(line):
+            return True
+
+    # (b) Single-`#` `# TAREFA DO ALUNO` line backed by Python-scaffold signals:
+    # colon comment (`# TAREFA DO ALUNO:`), another single-`#` comment line, or
+    # a raw Python assignment line — avoids false positives on a bare H1 heading
+    # `# TAREFA DO ALUNO` followed only by prose.
+    if MD_RAW_TAREFA_COMMENT_RE.search(plain):
+        if MD_RAW_TAREFA_COLON_RE.search(plain):
+            return True
+        if len(MD_SINGLE_HASH_LINE_RE.findall(plain)) >= 2:
+            return True
+        if MD_RAW_ASSIGN_RE.search(plain):
+            return True
+
+    return False
 
 
 def _first_line_has_glued_lang(first_line: str) -> bool:
@@ -464,12 +582,8 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             text_no_fences = FENCE_BLOCK_RE.sub("", text)
 
             # Rule 17: markdown cell containing a raw Python exercise scaffold
-            # outside a fenced code block (single-`#` comment starting with
-            # `TAREFA DO ALUNO`, or `TAREFA DO ALUNO` combined with `= None`).
-            if MD_RAW_TAREFA_COMMENT_RE.search(text_no_fences) or (
-                "TAREFA DO ALUNO" in text_no_fences
-                and MD_NONE_ASSIGN_RE.search(text_no_fences)
-            ):
+            # outside CommonMark code fences and inline code spans.
+            if _md_has_raw_exercise_scaffold(text):
                 errors.append(
                     f"{path}: cell {cell_index}: markdown cell contains raw Python "
                     f"exercise scaffold outside a code fence (should be a code cell)"

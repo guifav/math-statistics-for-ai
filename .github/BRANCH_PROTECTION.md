@@ -31,10 +31,16 @@ que nao foi disparado.
 O GitHub nao permite que o autor de um PR aprove o proprio pull request.
 
 - **Repositorio com mantenedor unico**: configure `Required approvals` como `0`
-  (`required_approving_review_count: 0`) — ou adicione o perfil de administrador
-  em `Bypass list` (`bypass_actors`) — para nao travar o proprio fluxo de merge,
-  mantendo PR obrigatorio, status check `validate` obrigatorio, resolucao de
-  conversas e revisao independente antes do merge.
+  (`required_approving_review_count: 0`) **sem** adicionar o administrador em
+  `bypass_actors`. Assim o fluxo de merge nao fica travado, mas PR obrigatorio,
+  status check `validate`, resolucao de conversas, bloqueio de force push e
+  bloqueio de delecao continuam efetivos para todos (inclusive administradores),
+  combinados com revisao independente antes do merge.
+- **Cuidado com `bypass_actors`**: adicionar um administrador em `bypass_actors`
+  permite ignorar regras e checks daquele ruleset. Caso algum cenario futuro
+  exija bypass para regras especificas, mantenha as protecoes que nunca podem
+  ser ignoradas (como bloqueio de force push, delecao e status checks criticos)
+  em um ruleset separado sem `bypass_actors`.
 - **Repositorio com multiplos mantenedores**: eleve `Required approvals` para
   pelo menos `1` e habilite `Require review from Code Owners` para exigir
   aprovacao formal de outro mantenedor.

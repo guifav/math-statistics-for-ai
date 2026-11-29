@@ -61,29 +61,30 @@ jobs:
           INPUT_MODULE: ${{ inputs.module }}
         run: |
           set -euo pipefail
-          TARGET_FILE="${RUNNER_TEMP}/target_notebooks.txt"
+          TARGET_FILE="${RUNNER_TEMP}/target_notebooks.nul"
           : > "${TARGET_FILE}"
           TORCH_REGEX='(^|/)(4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5D_4_dl_series_temporais)\.ipynb$'
           NEEDS_TORCH="false"
-
           TARGET_MODE=""
           TARGET_MODULE=""
 
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
-            while IFS= read -r nb; do
+            while IFS= read -r -d '' nb; do
               if [[ -n "${nb}" && -f "${nb}" ]]; then
-                echo "${nb}" >> "${TARGET_FILE}"
+                printf '%s\0' "${nb}" >> "${TARGET_FILE}"
               fi
-            done < <(git diff --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb')
+            done < <(git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb')
 
             if [[ ! -s "${TARGET_FILE}" ]]; then
               echo "Nenhum notebook alterado neste PR; executando smoke test minimo."
-              echo "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml.ipynb" > "${TARGET_FILE}"
+              printf '%s\0' "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml.ipynb" > "${TARGET_FILE}"
             fi
 
-            if grep -Eq "${TORCH_REGEX}" "${TARGET_FILE}"; then
-              NEEDS_TORCH="true"
-            fi
+            while IFS= read -r -d '' nb; do
+              if [[ "${nb}" =~ ${TORCH_REGEX} ]]; then
+                NEEDS_TORCH="true"
+              fi
+            done < "${TARGET_FILE}"
             TARGET_MODE="files"
           else
             TARGET_MODULE="${INPUT_MODULE:-00-matematica}"
@@ -91,10 +92,12 @@ jobs:
               NEEDS_TORCH="true"
               TARGET_MODE="all"
             else
-              find "notebooks/${TARGET_MODULE}" -name '*.ipynb' | sort > "${TARGET_FILE}"
-              if grep -Eq "${TORCH_REGEX}" "${TARGET_FILE}"; then
-                NEEDS_TORCH="true"
-              fi
+              find "notebooks/${TARGET_MODULE}" -name '*.ipynb' -print0 | sort -z > "${TARGET_FILE}"
+              while IFS= read -r -d '' nb; do
+                if [[ "${nb}" =~ ${TORCH_REGEX} ]]; then
+                  NEEDS_TORCH="true"
+                fi
+              done < "${TARGET_FILE}"
               TARGET_MODE="module"
             fi
           fi
@@ -108,7 +111,9 @@ jobs:
           echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
           if [[ -s "${TARGET_FILE}" ]]; then
             echo "Notebooks alvo:"
-            cat "${TARGET_FILE}"
+            while IFS= read -r -d '' nb; do
+              printf '  - %s\n' "${nb}"
+            done < "${TARGET_FILE}"
           fi
 
       - name: Install base dependencies
@@ -133,7 +138,7 @@ jobs:
           python -m ipykernel install --user --name python3
 
           if [[ "${TARGET_MODE}" == "files" ]]; then
-            mapfile -t NOTEBOOKS < "${RUNNER_TEMP}/target_notebooks.txt"
+            mapfile -d '' NOTEBOOKS < "${RUNNER_TEMP}/target_notebooks.nul"
             python tools/run_notebooks.py \
               --strict \
               --no-write \
@@ -164,4 +169,5 @@ jobs:
         with:
           name: nb-run-report
           path: .nb_run_report.jsonl
+          include-hidden-files: true
           if-no-files-found: ignore

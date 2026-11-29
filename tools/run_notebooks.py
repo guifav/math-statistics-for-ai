@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import traceback
@@ -244,6 +245,18 @@ def _record_is_failure(rec: dict) -> bool:
     return bool(rec.get("n_errors") or 0)
 
 
+def _paths_collide(a: Path, b: Path) -> bool:
+    """Return True if two paths refer to the same file (resolved, symlink, or hardlink)."""
+    if a.resolve() == b.resolve():
+        return True
+    if a.exists() and b.exists():
+        try:
+            return os.path.samefile(a, b)
+        except OSError:
+            return False
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Execute notebooks and produce a JSONL report.")
     target = ap.add_mutually_exclusive_group()
@@ -280,6 +293,14 @@ def main() -> int:
         return 2
 
     report_path = REPORT if args.report is None else Path(args.report)
+    for p in paths:
+        if _paths_collide(report_path, p):
+            print(
+                f"error: --report path ({report_path}) collides with target notebook ({_display_path(p)})",
+                file=sys.stderr,
+            )
+            return 2
+
     report_path.parent.mkdir(parents=True, exist_ok=True)
 
     failed_in_strict: list[str] = []

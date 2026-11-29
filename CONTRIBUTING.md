@@ -84,10 +84,10 @@ O validador e a suite de testes unitarios (workflow `Validate notebooks`, matriz
 - Metadados obrigatorios do curso.
 - Sintaxe Python das celulas de codigo.
 - Referencias internas para notebooks existentes.
-- Tags `exercise` e `solution` consistentes.
+- Tags `exercise` e `solution` consistentes e mutuamente exclusivas (sem tag dupla na mesma celula; `TAREFA DO ALUNO` em codigo apenas em celulas `exercise`).
 - Ausencia de placeholders genericos e caminhos temporarios.
 - Ausencia de outputs de erro (`output_type: error`) versionados.
-- Celulas com tag `exercise` sem `solution` permanecem sem outputs.
+- Celulas com tag `exercise` permanecem sem outputs nem `execution_count`.
 
 ### 2. Gate de execucao (notebooks alterados e dependencias)
 
@@ -141,10 +141,9 @@ ou rodar pelo Jupyter normalmente.
 ## Padrao de exercicios
 
 - Enunciados de pratica devem usar a expressao `TAREFA DO ALUNO`.
-- Celulas de pratica devem receber a tag `exercise`.
-- Celulas com implementacao de referencia devem receber a tag `solution`.
-- Cada grupo de celulas `exercise` deve ter uma solucao adjacente, dentro do
-  grupo ou em ate 3 celulas depois.
+- Celulas de pratica devem receber exclusivamente a tag `exercise` (sem outputs nem `execution_count`).
+- Celulas com implementacao de referencia devem receber exclusivamente a tag `solution` (nunca combinada com `exercise` na mesma celula e sem `TAREFA DO ALUNO`).
+- Cada grupo de celulas `exercise` deve ter uma solucao adjacente em ate 3 celulas depois.
 
 ## Estilo de conteudo
 

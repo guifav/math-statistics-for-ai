@@ -466,7 +466,8 @@ def _check_exercise_solution_completeness(path: Path, cells: list) -> list[str]:
     """Rule 5: every contiguous 'exercise' group must be followed by a 'solution' cell.
 
     A group is a run of consecutive cells with tag 'exercise'. We look for a
-    'solution'-tagged cell either within the group or in the next 3 cells.
+    'solution'-tagged cell in the next 3 cells after the group (dual tags
+    carrying both 'exercise' and 'solution' are forbidden by Rule 19).
     Missing solutions are reported with the group's cell range for easy triage.
     """
     errors: list[str] = []
@@ -482,16 +483,16 @@ def _check_exercise_solution_completeness(path: Path, cells: list) -> list[str]:
             i += 1
         end_exclusive = i
         has_solution = False
-        for k in range(start, min(end_exclusive + 3, n)):
+        for k in range(end_exclusive, min(end_exclusive + 3, n)):
             k_tags = (cells[k].get("metadata") or {}).get("tags") or []
-            if "solution" in k_tags:
+            if "solution" in k_tags and "exercise" not in k_tags:
                 has_solution = True
                 break
         if not has_solution:
             rng = f"{start + 1}" if end_exclusive - start == 1 else f"{start + 1}..{end_exclusive}"
             errors.append(
                 f"{path}: exercise group at cell {rng} has no adjacent 'solution' cell "
-                f"(must appear inside the group or within 3 cells after it)"
+                f"(must appear within 3 cells after the exercise group)"
             )
     return errors
 
@@ -723,6 +724,19 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
         # Exercise-tagged cells are deliberately scaffolded for students
         # (e.g. `None  # sua resposta aqui`), so we skip them to avoid noise.
         cell_tags = (cell.get("metadata") or {}).get("tags") or []
+        # Rule 19: enforce strict separation between 'exercise' and 'solution'
+        # cells — never allow both tags on the same cell, and never allow
+        # 'TAREFA DO ALUNO' in code cells that are not tagged 'exercise'.
+        if "exercise" in cell_tags and "solution" in cell_tags:
+            errors.append(
+                f"{path}: cell {cell_index}: cell must not carry both 'exercise' and "
+                f"'solution' tags (split into separate exercise scaffold and solution cells)"
+            )
+        if cell_type == "code" and "TAREFA DO ALUNO" in text and "exercise" not in cell_tags:
+            errors.append(
+                f"{path}: cell {cell_index}: code cell with 'TAREFA DO ALUNO' must be "
+                f"tagged 'exercise' (and never 'solution')"
+            )
         if "exercise" not in cell_tags and _has_generic_placeholder(cell_type or "", text):
             errors.append(
                 f"{path}: cell {cell_index}: contains generic placeholder text"

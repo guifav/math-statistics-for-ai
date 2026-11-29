@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 58
-- **Celulas:** 2309 (1430 markdown, 879 codigo)
+- **Celulas:** 2321 (1430 markdown, 891 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -93,13 +93,13 @@ python3 -m unittest discover -s tests -v
 | Notebook | Celulas | Descricao |
 |---|---:|---|
 | [`0_1_pre_calculo_funcoes_ml_parte1.ipynb`](notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb) | 47 | Revisao de algebra basica, conceitos de funcoes, funcoes lineares, polinomiais, exponenciais, softmax e learning rate decay. |
-| [`0_1_pre_calculo_funcoes_ml_parte2.ipynb`](notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte2.ipynb) | 47 | Funcoes logaritmicas, cross-entropy, entropia, sigmoid, funcoes de ativacao em redes neurais e exercicios praticos. |
+| [`0_1_pre_calculo_funcoes_ml_parte2.ipynb`](notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte2.ipynb) | 51 | Funcoes logaritmicas, cross-entropy, entropia, sigmoid, funcoes de ativacao em redes neurais e exercicios praticos. |
 | [`0_2_algebra_linear_vetores.ipynb`](notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb) | 50 | Vetores, produto interno, normas, distancias, similaridade e projecoes aplicadas a ML. |
 | [`0_3_algebra_linear_matrizes.ipynb`](notebooks/00-matematica/0_3_algebra_linear_matrizes.ipynb) | 78 | Matrizes, transformacoes lineares, sistemas, autovalores, PCA, SVD e recomendacao. |
 | [`0_4_calculo_derivadas.ipynb`](notebooks/00-matematica/0_4_calculo_derivadas.ipynb) | 69 | Limites, derivadas, gradientes, Jacobiano, Hessiano, gradient descent e backpropagation. |
-| [`0_5_calculo_integrais_series.ipynb`](notebooks/00-matematica/0_5_calculo_integrais_series.ipynb) | 74 | Integrais, series, metodos numericos, AUC, Taylor, Monte Carlo e conexoes com probabilidade. |
+| [`0_5_calculo_integrais_series.ipynb`](notebooks/00-matematica/0_5_calculo_integrais_series.ipynb) | 76 | Integrais, series, metodos numericos, AUC, Taylor, Monte Carlo e conexoes com probabilidade. |
 | [`0_6_probabilidade_fundamentos.ipynb`](notebooks/00-matematica/0_6_probabilidade_fundamentos.ipynb) | 63 | Eventos, probabilidade condicional, Bayes, variaveis aleatorias e distribuicoes fundamentais. |
-| [`0_7_probabilidade_avancada.ipynb`](notebooks/00-matematica/0_7_probabilidade_avancada.ipynb) | 58 | Distribuicoes conjuntas, MLE, inferencia bayesiana, normal multivariada e GMM. |
+| [`0_7_probabilidade_avancada.ipynb`](notebooks/00-matematica/0_7_probabilidade_avancada.ipynb) | 60 | Distribuicoes conjuntas, MLE, inferencia bayesiana, normal multivariada e GMM. |
 | [`0_8_otimizacao_ml.ipynb`](notebooks/00-matematica/0_8_otimizacao_ml.ipynb) | 56 | Funcoes de custo, convexidade, GD, SGD, Momentum, AdaGrad, RMSprop, Adam e regularizacao. |
 
 ### 01 - Estatistica
@@ -125,7 +125,7 @@ python3 -m unittest discover -s tests -v
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
-| [`3_0_tutorial_from_scratch.ipynb`](notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb) | 51 | Fluxo completo de classificacao, da preparacao dos dados a avaliacao de modelos. |
+| [`3_0_tutorial_from_scratch.ipynb`](notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb) | 53 | Fluxo completo de classificacao, da preparacao dos dados a avaliacao de modelos. |
 | [`3_1_classificacao_completa.ipynb`](notebooks/03-machine-learning/3_1_classificacao_completa.ipynb) | 51 | Regressao logistica, arvores, Random Forest, metricas, ROC, PR curve e validacao. |
 | [`3_2_regressao_modelos.ipynb`](notebooks/03-machine-learning/3_2_regressao_modelos.ipynb) | 46 | Regressao linear, regularizacao, arvores, boosting, metricas e diagnostico de modelos. |
 | [`3_3_arvores_ensemble.ipynb`](notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb) | 41 | Decision trees, bagging, Random Forest, AdaBoost, Gradient Boosting e trade-offs. |
@@ -187,7 +187,7 @@ python3 -m unittest discover -s tests -v
 | [`5D_2_arima_prophet.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb) | 31 | ARIMA, SARIMA, Prophet, decomposicao, sazonalidade e validacao temporal. |
 | [`5D_3_ml_series_temporais_parte1.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte1.ipynb) | 43 | Feature engineering temporal, lag features, rolling windows, sliding window, modelos de regressao, validacao walk-forward e erros comuns. |
 | [`5D_3_ml_series_temporais_parte2.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte2.ipynb) | 48 | Resumo, checklist de boas praticas, conexoes com o curriculo e praticas avancadas de lags, rolling features e walk-forward com Scikit-Learn. |
-| [`5D_4_dl_series_temporais.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb) | 81 | RNN, LSTM, GRU, TCN, Transformers e previsao sequencial multi-step. |
+| [`5D_4_dl_series_temporais.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb) | 83 | RNN, LSTM, GRU, TCN, Transformers e previsao sequencial multi-step. |
 
 ### 06 - MLOps
 
@@ -203,9 +203,9 @@ python3 -m unittest discover -s tests -v
 Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar confusao entre material incompleto e exercicio intencional:
 
 - Enunciados usam a expressao `TAREFA DO ALUNO`, nao marcadores genericos de backlog.
-- Celulas de pratica recebem tag `exercise`.
-- Celulas com implementacao de referencia recebem tag `solution`.
-- O validador falha se encontrar marcadores genericos de backlog, sintaxe Python invalida, referencias internas quebradas ou caminhos temporarios de geracao.
+- Celulas de pratica recebem exclusivamente a tag `exercise` (e permanecem sem outputs/execution_count).
+- Celulas com implementacao de referencia recebem exclusivamente a tag `solution` (executadas com outputs), sempre separadas das celulas `exercise`.
+- O validador falha se encontrar tags duplas `["exercise", "solution"]`, `TAREFA DO ALUNO` em celulas de codigo sem tag `exercise`, marcadores genericos de backlog, sintaxe Python invalida, referencias internas quebradas ou caminhos temporarios de geracao.
 
 ## Desenvolvimento e Qualidade
 

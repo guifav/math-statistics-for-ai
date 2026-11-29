@@ -36,7 +36,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (51/58 notebooks, sem PyTorch/MLOps):
+- Ambiente leve (47/58 notebooks, sem PyTorch/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt

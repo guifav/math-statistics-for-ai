@@ -184,23 +184,29 @@ def _strip_markdown_fences(text: str) -> str:
     list_indents: list[int] = []
     fence_char: str | None = None
     fence_len = 0
-    fence_open_indent = 0
+    fence_container_indent = 0
 
     for line in text.splitlines():
         expanded = line.expandtabs(4)
         stripped = expanded.lstrip(" ")
         leading = len(expanded) - len(stripped)
-        current_list_indent = list_indents[-1] if list_indents else 0
 
         if fence_char is not None:
-            close_limit = max(fence_open_indent, current_list_indent) + 3
-            if leading <= close_limit and stripped.startswith(fence_char * fence_len):
-                rest = stripped.lstrip(fence_char)
-                if not rest.strip(" \t"):
-                    fence_char = None
-                    fence_len = 0
-                    fence_open_indent = 0
-            continue
+            # CommonMark §4.5: exiting the enclosing list container closes an
+            # unclosed fence and processes the dedented line outside it.
+            if stripped and fence_container_indent > 0 and leading < fence_container_indent:
+                fence_char = None
+                fence_len = 0
+                fence_container_indent = 0
+            else:
+                close_limit = fence_container_indent + 3
+                if leading <= close_limit and stripped.startswith(fence_char * fence_len):
+                    rest = stripped.lstrip(fence_char)
+                    if not rest.strip(" \t"):
+                        fence_char = None
+                        fence_len = 0
+                        fence_container_indent = 0
+                continue
 
         if not stripped:
             kept.append(line)
@@ -220,7 +226,7 @@ def _strip_markdown_fences(text: str) -> str:
                 if not (marker[0] == "`" and "`" in info):
                     fence_char = marker[0]
                     fence_len = len(marker)
-                    fence_open_indent = leading
+                    fence_container_indent = current_list_indent
                     continue
 
             # Track list-item content indentation for nested fences.

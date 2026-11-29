@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 58
-- **Celulas:** 2579 (1665 markdown, 914 codigo)
+- **Celulas:** 2412 (1517 markdown, 895 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (44/58 notebooks, sem PyTorch/MLOps):
+- Ambiente leve (38/58 notebooks, sem PyTorch/HF/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -62,7 +62,7 @@ python -m pip install -r requirements-base.txt
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -70,7 +70,7 @@ python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'sk
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 Depois, abra o Jupyter Lab:
@@ -172,12 +172,12 @@ python3 -m unittest discover -s tests -v
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
-| [`5C_1_gans.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_1_gans.ipynb) | 26 | Gerador, discriminador, treinamento adversarial, instabilidade e aplicacoes generativas. |
-| [`5C_2_vaes.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_2_vaes.ipynb) | 52 | Encoder, decoder, espaco latente, ELBO, KL divergence, beta-VAE e interpolacao. |
-| [`5C_3_diffusion_models_parte1.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte1.ipynb) | 47 | Processo forward e reverse, noise schedules, DDPM, U-Net, DDIM, Classifier-Free Guidance, Latent Diffusion e comparativo com GANs e VAEs. |
-| [`5C_3_diffusion_models_parte2.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte2.ipynb) | 51 | Exercicios praticos de diffusion models, erros comuns, conexoes com o curriculo, resumo hierarquico e solucoes. |
-| [`5C_4_finetuning_generativo.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb) | 29 | Transfer learning, LoRA, adapters, datasets, avaliacao e riscos de overfitting. |
-| [`5C_5_multimodal_ai.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_5_multimodal_ai.ipynb) | 81 | Representacoes multimodais, texto-imagem, audio, video, alinhamento e avaliacao. |
+| [`5C_1_gans.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_1_gans.ipynb) | 24 | Gerador, discriminador, treinamento adversarial, instabilidade e aplicacoes generativas. |
+| [`5C_2_vaes.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_2_vaes.ipynb) | 24 | Encoder, decoder, espaco latente, ELBO, KL divergence, beta-VAE e interpolacao. |
+| [`5C_3_diffusion_models_parte1.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte1.ipynb) | 14 | Processo forward e reverse, noise schedules, DDPM, U-Net, DDIM, Classifier-Free Guidance, Latent Diffusion e comparativo com GANs e VAEs. |
+| [`5C_3_diffusion_models_parte2.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte2.ipynb) | 14 | Exercicios praticos de diffusion models, erros comuns, conexoes com o curriculo, resumo hierarquico e solucoes. |
+| [`5C_4_finetuning_generativo.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb) | 22 | Transfer learning, LoRA, adapters, datasets, avaliacao e riscos de overfitting. |
+| [`5C_5_multimodal_ai.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_5_multimodal_ai.ipynb) | 21 | Representacoes multimodais, texto-imagem, audio, video, alinhamento e avaliacao. |
 
 #### 05D - Series Temporais
 
@@ -209,7 +209,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (44/58 notebooks, com Jupyter e sem PyTorch/MLOps); `requirements.txt` adiciona `torch`, `torchvision` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (38/58 notebooks, com Jupyter e sem PyTorch/HF/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack Generative AI (`transformers`, `peft`) e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

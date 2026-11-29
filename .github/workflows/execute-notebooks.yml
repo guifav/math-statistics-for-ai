@@ -78,7 +78,7 @@ jobs:
 
             if [[ ! -s "${TARGET_FILE}" ]]; then
               echo "Nenhum notebook alterado neste PR; executando smoke test minimo."
-              printf '%s\0' "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml.ipynb" > "${TARGET_FILE}"
+              printf '%s\0' "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb" > "${TARGET_FILE}"
             fi
 
             while IFS= read -r -d '' nb; do

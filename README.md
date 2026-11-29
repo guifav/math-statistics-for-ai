@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 54
-- **Celulas:** 2596 (1672 markdown, 924 codigo)
+- **Celulas:** 2594 (1672 markdown, 922 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -87,13 +87,13 @@ python3 tools/validate_notebooks.py
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
+| [`3_0_tutorial_from_scratch.ipynb`](notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb) | 51 | Fluxo completo de classificacao, da preparacao dos dados a avaliacao de modelos. |
 | [`3_1_classificacao_completa.ipynb`](notebooks/03-machine-learning/3_1_classificacao_completa.ipynb) | 51 | Regressao logistica, arvores, Random Forest, metricas, ROC, PR curve e validacao. |
 | [`3_2_regressao_modelos.ipynb`](notebooks/03-machine-learning/3_2_regressao_modelos.ipynb) | 46 | Regressao linear, regularizacao, arvores, boosting, metricas e diagnostico de modelos. |
 | [`3_3_arvores_ensemble.ipynb`](notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb) | 41 | Decision trees, bagging, Random Forest, AdaBoost, Gradient Boosting e trade-offs. |
 | [`3_4_svm_kernel.ipynb`](notebooks/03-machine-learning/3_4_svm_kernel.ipynb) | 40 | Margens, vetores de suporte, kernels, gamma, C e classificacao nao-linear. |
 | [`3_5_clustering.ipynb`](notebooks/03-machine-learning/3_5_clustering.ipynb) | 38 | K-Means, DBSCAN, clustering hierarquico, GMM e avaliacao de clusters. |
 | [`3_6_reducao_dimensionalidade.ipynb`](notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb) | 38 | Maldicao da dimensionalidade, PCA, t-SNE, UMAP, interpretacao e visualizacao. |
-| [`3_0_tutorial_from_scratch.ipynb`](notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb) | 51 | Fluxo completo de classificacao, da preparacao dos dados a avaliacao de modelos. |
 
 ### 04 - Deep Learning
 

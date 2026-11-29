@@ -35,11 +35,38 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 
 ## Como Usar
 
+Crie o ambiente virtual e atualize o `pip`:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt (para CPU) ou requirements-gpu.txt (para GPU CUDA 12.1)
+```
+
+Escolha o perfil de instalacao:
+
+- Ambiente completo (CPU, todos os 54 notebooks):
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+- Ambiente leve (50/54 notebooks, sem PyTorch):
+
+```bash
+python3 -m pip install -r requirements-base.txt
+```
+
+- Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows):
+
+```bash
+python3 -m pip install -r requirements-base.txt
+python3 -m pip install -r requirements-gpu.txt
+```
+
+Depois, abra o Jupyter Lab:
+
+```bash
 jupyter lab notebooks
 ```
 
@@ -168,7 +195,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements.txt (para CPU) ou requirements-gpu.txt (para GPU CUDA 12.1)` contem as bibliotecas usadas nos notebooks e inclui Jupyter.
+- `requirements-base.txt` define o stack cientifico comum (50/54 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` para CPU (todos os 54 notebooks); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 de `torch` e `torchvision` sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

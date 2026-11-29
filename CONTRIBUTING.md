@@ -20,19 +20,39 @@ modulo afetado e como ele se encaixa no curriculo.
 
 ## Ambiente local
 
+Crie o ambiente virtual e atualize o `pip`:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt
-jupyter lab notebooks
 ```
 
-Para contribuicoes que usam CUDA 12.1:
+Escolha o perfil de instalacao:
+
+- Ambiente completo (CPU, todos os 54 notebooks):
 
 ```bash
 python3 -m pip install -r requirements.txt
+```
+
+- Ambiente leve (50/54 notebooks, sem PyTorch):
+
+```bash
+python3 -m pip install -r requirements-base.txt
+```
+
+- Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows):
+
+```bash
+python3 -m pip install -r requirements-base.txt
 python3 -m pip install -r requirements-gpu.txt
+```
+
+Depois, abra os notebooks com:
+
+```bash
+jupyter lab notebooks
 ```
 
 ## Validacao obrigatoria

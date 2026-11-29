@@ -35,7 +35,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 
 ## Como Usar
 
-Use **Python 3.11 ou 3.12** (versoes suportadas pelo CI e pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
+Use **Python 3.11 ou 3.12** (versoes suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
 ```bash
 python3.12 -m venv .venv

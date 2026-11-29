@@ -1,0 +1,330 @@
+"""Unit and integration tests for tools/run_notebooks.py."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TOOLS_DIR = REPO_ROOT / "tools"
+RUN_NOTEBOOKS_SCRIPT = TOOLS_DIR / "run_notebooks.py"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import run_notebooks as rn  # noqa: E402
+
+HAS_NBCLIENT = (
+    importlib.util.find_spec("nbformat") is not None
+    and importlib.util.find_spec("nbclient") is not None
+)
+
+
+def _minimal_nb(cells: list[dict]) -> dict:
+    return {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {
+            "kernelspec": {
+                "display_name": "Python 3",
+                "language": "python",
+                "name": "python3",
+            },
+            "language_info": {"name": "python"},
+        },
+        "cells": cells,
+    }
+
+
+def _md(source: str, cell_id: str) -> dict:
+    return {"cell_type": "markdown", "id": cell_id, "metadata": {}, "source": source}
+
+
+def _code(source: str, cell_id: str, tags: list[str] | None = None) -> dict:
+    return {
+        "cell_type": "code",
+        "id": cell_id,
+        "metadata": {"tags": tags} if tags is not None else {},
+        "execution_count": None,
+        "outputs": [],
+        "source": source,
+    }
+
+
+class RunNotebooksCLITestCase(unittest.TestCase):
+    """Tests for CLI parsing, discovery, helpers, and report-collision safety.
+
+    These tests run even in pure-stdlib Python environments without nbclient.
+    """
+
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmpdir.name)
+
+    def tearDown(self) -> None:
+        self._tmpdir.cleanup()
+
+    def _run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(RUN_NOTEBOOKS_SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+
+    def _write_nb(self, name: str, cells: list[dict] | None = None) -> Path:
+        path = self.tmpdir / name
+        payload = _minimal_nb(cells if cells is not None else [_md("# Test", "m1"), _code("x = 1", "c1")])
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        return path
+
+    def test_mutually_exclusive_target_flags_exit_2(self) -> None:
+        nb = self._write_nb("a.ipynb")
+        combos = [
+            ("--single", str(nb), "--module", "00-matematica"),
+            ("--single", str(nb), "--files", str(nb)),
+            ("--module", "00-matematica", "--files", str(nb)),
+        ]
+        for args in combos:
+            with self.subTest(args=args):
+                proc = self._run_cli(*args)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("not allowed with argument", proc.stderr)
+
+    def test_missing_file_and_missing_module_exit_2(self) -> None:
+        missing = str(self.tmpdir / "does_not_exist.ipynb")
+
+        proc_single = self._run_cli("--single", missing)
+        self.assertEqual(proc_single.returncode, 2)
+        self.assertIn("path not found", proc_single.stderr)
+
+        proc_files = self._run_cli("--files", missing)
+        self.assertEqual(proc_files.returncode, 2)
+        self.assertIn("path not found", proc_files.stderr)
+
+        proc_mod = self._run_cli("--module", "99-modulo-inexistente")
+        self.assertEqual(proc_mod.returncode, 2)
+        self.assertIn("path not found", proc_mod.stderr)
+
+    def test_report_collision_direct_path_exit_2_without_truncating(self) -> None:
+        nb = self._write_nb("target.ipynb")
+        original = nb.read_bytes()
+
+        proc = self._run_cli("--single", str(nb), "--report", str(nb))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("collides", proc.stderr)
+        self.assertEqual(nb.read_bytes(), original)
+
+    def test_report_collision_symlink_exit_2_without_truncating(self) -> None:
+        nb = self._write_nb("target.ipynb")
+        original = nb.read_bytes()
+        link = self.tmpdir / "link_to_target.jsonl"
+        os.symlink(nb, link)
+
+        proc = self._run_cli("--single", str(nb), "--report", str(link))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("collides", proc.stderr)
+        self.assertEqual(nb.read_bytes(), original)
+
+    def test_report_collision_hardlink_exit_2_without_truncating(self) -> None:
+        nb = self._write_nb("target.ipynb")
+        original = nb.read_bytes()
+        hardlink = self.tmpdir / "hardlink_to_target.jsonl"
+        os.link(nb, hardlink)
+
+        proc = self._run_cli("--single", str(nb), "--report", str(hardlink))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("collides", proc.stderr)
+        self.assertEqual(nb.read_bytes(), original)
+
+    def test_discover_deduplicates_files_and_resolves_single(self) -> None:
+        nb1 = self._write_nb("one.ipynb")
+        nb2 = self._write_nb("two.ipynb")
+
+        self.assertEqual(rn.discover(single=str(nb1)), [nb1.resolve()])
+        self.assertEqual(
+            rn.discover(files=[str(nb1), str(nb2), str(nb1)]),
+            [nb1.resolve(), nb2.resolve()],
+        )
+        self.assertEqual(rn.discover(files=[str(nb1), str(self.tmpdir / "nope.ipynb")]), [])
+
+    def test_paths_collide_helper(self) -> None:
+        nb = self._write_nb("same.ipynb")
+        other = self._write_nb("other.ipynb")
+        sym = self.tmpdir / "sym.ipynb"
+        hard = self.tmpdir / "hard.ipynb"
+        os.symlink(nb, sym)
+        os.link(nb, hard)
+
+        self.assertTrue(rn._paths_collide(nb, nb))
+        self.assertTrue(rn._paths_collide(nb, sym))
+        self.assertTrue(rn._paths_collide(nb, hard))
+        self.assertFalse(rn._paths_collide(nb, other))
+        self.assertFalse(rn._paths_collide(nb, self.tmpdir / "future_report.jsonl"))
+
+    def test_exercise_only_and_collect_cell_errors_helpers(self) -> None:
+        scaffold_cell = SimpleNamespace(
+            cell_type="code",
+            metadata={"tags": ["exercise"]},
+            outputs=[{"output_type": "error", "ename": "NotImplementedError", "evalue": "fill"}],
+            get=lambda k, d=None: {"metadata": {"tags": ["exercise"]}, "outputs": [{"output_type": "error", "ename": "NotImplementedError", "evalue": "fill"}]}.get(k, d),
+        )
+        normal_err_cell = SimpleNamespace(
+            cell_type="code",
+            metadata={"tags": []},
+            outputs=[{"output_type": "error", "ename": "ValueError", "evalue": "bad value"}],
+            get=lambda k, d=None: {"metadata": {"tags": []}, "outputs": [{"output_type": "error", "ename": "ValueError", "evalue": "bad value"}]}.get(k, d),
+        )
+        md_cell = SimpleNamespace(
+            cell_type="markdown",
+            metadata={},
+            get=lambda k, d=None: {}.get(k, d),
+        )
+
+        self.assertTrue(rn._is_exercise_only({"metadata": {"tags": ["exercise"]}}))
+        self.assertFalse(rn._is_exercise_only({"metadata": {"tags": ["exercise", "solution"]}}))
+        self.assertFalse(rn._is_exercise_only({"metadata": {"tags": ["solution"]}}))
+
+        fake_nb = SimpleNamespace(cells=[md_cell, scaffold_cell, normal_err_cell])
+        n_cells, n_errors, scaffold_errors, first_error, first_error_cell = rn._collect_cell_errors(fake_nb)
+        self.assertEqual(n_cells, 2)
+        self.assertEqual(n_errors, 1)
+        self.assertEqual(scaffold_errors, 1)
+        self.assertEqual(first_error, "ValueError: bad value")
+        self.assertEqual(first_error_cell, 3)
+
+        self.assertFalse(rn._record_is_failure({"status": "ok", "n_errors": 0}))
+        self.assertTrue(rn._record_is_failure({"status": "ok", "n_errors": 1}))
+        self.assertTrue(rn._record_is_failure({"status": "cell_error", "n_errors": 1}))
+
+
+@unittest.skipUnless(HAS_NBCLIENT, "nbformat and nbclient are required for execution tests")
+class RunNotebooksExecutionTestCase(unittest.TestCase):
+    """Real nbclient execution tests (run in .venv and execute-notebooks CI)."""
+
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmpdir.name)
+
+    def tearDown(self) -> None:
+        self._tmpdir.cleanup()
+
+    def _run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(RUN_NOTEBOOKS_SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+
+    def _write_nb(self, name: str, cells: list[dict]) -> Path:
+        path = self.tmpdir / name
+        path.write_text(json.dumps(_minimal_nb(cells), indent=2), encoding="utf-8")
+        return path
+
+    def test_valid_notebook_no_write_strict_exit_0_and_intact(self) -> None:
+        nb = self._write_nb(
+            "valid.ipynb",
+            [
+                _md("# Notebook valido", "m1"),
+                _code("x = 2 + 2\nprint(x)", "c1"),
+            ],
+        )
+        original = nb.read_bytes()
+        report = self.tmpdir / "report.jsonl"
+
+        proc = self._run_cli(
+            "--single",
+            str(nb),
+            "--no-write",
+            "--strict",
+            "--report",
+            str(report),
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(nb.read_bytes(), original)
+
+        lines = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        rec = lines[0]
+        self.assertEqual(rec["status"], "ok")
+        self.assertEqual(rec["n_cells"], 1)
+        self.assertEqual(rec["n_errors"], 0)
+        self.assertIsNone(rec["first_error"])
+        self.assertIsNone(rec["first_error_cell"])
+
+    def test_failing_notebook_cell_3_no_write_strict_exit_1_and_intact(self) -> None:
+        nb = self._write_nb(
+            "broken.ipynb",
+            [
+                _md("# Notebook com erro na celula 3", "m1"),
+                _code("a = 10", "c1"),
+                _code("1 / 0", "c2"),
+                _code("b = 20", "c3"),
+            ],
+        )
+        original = nb.read_bytes()
+        report = self.tmpdir / "report_err.jsonl"
+
+        proc = self._run_cli(
+            "--single",
+            str(nb),
+            "--no-write",
+            "--strict",
+            "--report",
+            str(report),
+        )
+        self.assertEqual(proc.returncode, 1, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(nb.read_bytes(), original)
+
+        lines = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        rec = lines[0]
+        self.assertEqual(rec["status"], "cell_error")
+        self.assertEqual(rec["first_error_cell"], 3)
+        self.assertGreaterEqual(rec["n_errors"], 1)
+        self.assertIn("ZeroDivisionError", rec["first_error"] or "")
+
+    def test_scaffold_error_tolerated_in_strict_mode_and_cleaned_on_write(self) -> None:
+        nb = self._write_nb(
+            "scaffold.ipynb",
+            [
+                _md("# Exercicio", "m1"),
+                _code("raise NotImplementedError('TAREFA DO ALUNO')", "ex1", tags=["exercise"]),
+                _code("resultado = 42\nprint(resultado)", "sol1", tags=["solution"]),
+            ],
+        )
+        report = self.tmpdir / "report_scaffold.jsonl"
+
+        proc = self._run_cli(
+            "--single",
+            str(nb),
+            "--strict",
+            "--report",
+            str(report),
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+
+        rec = json.loads(report.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec["status"], "ok")
+        self.assertEqual(rec["n_errors"], 0)
+        self.assertEqual(rec["scaffold_cells"], 1)
+        self.assertEqual(rec["scaffold_errors"], 1)
+
+        written = json.loads(nb.read_text(encoding="utf-8"))
+        # Exercise scaffold must have outputs and execution_count cleared
+        self.assertEqual(written["cells"][1]["outputs"], [])
+        self.assertIsNone(written["cells"][1]["execution_count"])
+        # Solution cell must retain output and execution_count
+        self.assertEqual(written["cells"][2]["execution_count"], 2)
+        self.assertTrue(written["cells"][2]["outputs"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,33 +20,40 @@ modulo afetado e como ele se encaixa no curriculo.
 
 ## Ambiente local
 
-Crie o ambiente virtual e atualize o `pip`:
+Use **Python 3.11 ou 3.12** (versoes suportadas pelo CI e pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install --upgrade pip
+python -m pip install --upgrade pip
 ```
 
 Escolha o perfil de instalacao:
 
-- Ambiente completo (CPU, todos os 54 notebooks):
+- Ambiente completo (padrao PyPI, todos os 54 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
 
 ```bash
-python3 -m pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 - Ambiente leve (50/54 notebooks, sem PyTorch):
 
 ```bash
-python3 -m pip install -r requirements-base.txt
+python -m pip install -r requirements-base.txt
 ```
 
-- Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows):
+- Ambiente completo CPU-only no Linux (todos os 54 notebooks, sem bibliotecas NVIDIA):
 
 ```bash
-python3 -m pip install -r requirements-base.txt
-python3 -m pip install -r requirements-gpu.txt
+python -m pip install -r requirements-base.txt
+python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
+```
+
+- Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
+
+```bash
+python -m pip install -r requirements-base.txt
+python -m pip install -r requirements-gpu.txt
 ```
 
 Depois, abra os notebooks com:

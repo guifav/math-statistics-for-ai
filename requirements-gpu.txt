@@ -1,7 +1,7 @@
-# Requirements para GPU (NVIDIA CUDA 12.4 - Linux/Windows)
+# Requirements para GPU (NVIDIA CUDA 12.4 - Linux/Windows, Python 3.11 ou 3.12)
 # Instale o stack base primeiro e depois os wheels CUDA:
-#   python3 -m pip install -r requirements-base.txt
-#   python3 -m pip install -r requirements-gpu.txt
+#   python -m pip install -r requirements-base.txt
+#   python -m pip install -r requirements-gpu.txt
 
 --index-url https://download.pytorch.org/whl/cu124
 torch>=2.2,<3

@@ -1,3 +1,8 @@
+# Ambiente completo (padrao PyPI, Python 3.11 ou 3.12)
+# Nota: no Linux o PyPI instala wheels PyTorch com dependencias CUDA padrao.
+# Para Linux CPU-only (sem bibliotecas NVIDIA), instale requirements-base.txt
+# e depois torch/torchvision com --index-url https://download.pytorch.org/whl/cpu.
+
 -r requirements-base.txt
 torch>=2.2,<3
 torchvision>=0.17,<1

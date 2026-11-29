@@ -8,16 +8,38 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  validate-matrix:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
 
       - name: Validate notebook structure and Python syntax
         run: python3 tools/validate_notebooks.py
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  validate:
+    runs-on: ubuntu-latest
+    needs: [validate-matrix]
+    if: always()
+    steps:
+      - name: Verify Python matrix validation passed
+        shell: bash
+        env:
+          MATRIX_RESULT: ${{ needs.validate-matrix.result }}
+        run: |
+          echo "validate-matrix result: ${MATRIX_RESULT}"
+          if [[ "${MATRIX_RESULT}" != "success" ]]; then
+            exit 1
+          fi

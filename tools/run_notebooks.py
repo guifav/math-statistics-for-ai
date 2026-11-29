@@ -156,17 +156,21 @@ def _collect_cell_errors(nb) -> tuple[int, int, int, str | None, int | None]:
     return n_cells, n_errors, scaffold_errors, first_error, first_error_cell
 
 
+def _require_execution_deps() -> None:
+    if nbformat is None or _ScaffoldTolerantClient is None:
+        raise ModuleNotFoundError(
+            "nbformat and nbclient are required to execute notebooks; "
+            "install requirements-base.txt"
+        )
+
+
 def execute_one(
     path: Path,
     timeout: int,
     allow_errors: bool,
     write: bool = True,
 ) -> dict:
-    if nbformat is None or _ScaffoldTolerantClient is None:
-        raise ModuleNotFoundError(
-            "nbformat and nbclient are required to execute notebooks; "
-            "install requirements-base.txt"
-        )
+    _require_execution_deps()
     started = time.monotonic()
     rec: dict = {"path": _display_path(path), "status": "unknown"}
     nb = None
@@ -315,6 +319,12 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 2
+
+    try:
+        _require_execution_deps()
+    except ModuleNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
     report_path.parent.mkdir(parents=True, exist_ok=True)
 

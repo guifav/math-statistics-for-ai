@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -11,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TOOLS_DIR = REPO_ROOT / "tools"
@@ -202,6 +205,52 @@ class RunNotebooksCLITestCase(unittest.TestCase):
         self.assertFalse(rn._record_is_failure({"status": "ok", "n_errors": 0}))
         self.assertTrue(rn._record_is_failure({"status": "ok", "n_errors": 1}))
         self.assertTrue(rn._record_is_failure({"status": "cell_error", "n_errors": 1}))
+
+    def test_missing_execution_deps_preserves_report_and_returns_2(self) -> None:
+        nb = self._write_nb("target.ipynb")
+        existing_report = self.tmpdir / "existing_report.jsonl"
+        sentinel = b'{"path": "prev.ipynb", "status": "ok"}\n'
+        existing_report.write_bytes(sentinel)
+        nonexistent_report = self.tmpdir / "new_dir" / "report.jsonl"
+
+        for attr in ("nbformat", "_ScaffoldTolerantClient"):
+            with self.subTest(missing=attr):
+                with mock.patch.object(rn, attr, None):
+                    # Existing report must not be truncated
+                    stderr_buf = io.StringIO()
+                    argv = [
+                        str(RUN_NOTEBOOKS_SCRIPT),
+                        "--single",
+                        str(nb),
+                        "--no-write",
+                        "--report",
+                        str(existing_report),
+                    ]
+                    with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr_buf):
+                        rc = rn.main()
+                    self.assertEqual(rc, 2)
+                    self.assertIn("nbformat and nbclient are required", stderr_buf.getvalue())
+                    self.assertEqual(existing_report.read_bytes(), sentinel)
+
+                    # Non-existent report path and parent dir must not be created
+                    stderr_buf2 = io.StringIO()
+                    argv2 = [
+                        str(RUN_NOTEBOOKS_SCRIPT),
+                        "--single",
+                        str(nb),
+                        "--no-write",
+                        "--report",
+                        str(nonexistent_report),
+                    ]
+                    with mock.patch.object(sys, "argv", argv2), contextlib.redirect_stderr(stderr_buf2):
+                        rc2 = rn.main()
+                    self.assertEqual(rc2, 2)
+                    self.assertFalse(nonexistent_report.exists())
+                    self.assertFalse(nonexistent_report.parent.exists())
+
+                    # Direct execute_one call still raises ModuleNotFoundError
+                    with self.assertRaises(ModuleNotFoundError):
+                        rn.execute_one(nb, timeout=30, allow_errors=False, write=False)
 
 
 @unittest.skipUnless(HAS_NBCLIENT, "nbformat and nbclient are required for execution tests")

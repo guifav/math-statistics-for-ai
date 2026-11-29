@@ -7,6 +7,10 @@
 torch>=2.2,<3
 torchvision>=0.17,<1
 
+# Stack Generative AI / Fine-Tuning (Modulo 05C: transformers e LoRA/PEFT)
+transformers>=4.40,<6
+peft>=0.12,<1
+
 # Stack MLOps (Modulo 06: APIs, tracking, model registry e serializacao segura)
 fastapi>=0.115,<1
 httpx>=0.27,<1

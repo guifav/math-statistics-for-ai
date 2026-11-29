@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           TARGET_FILE="${RUNNER_TEMP}/target_notebooks.nul"
           : > "${TARGET_FILE}"
-          TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5D_4_dl_series_temporais)\.ipynb$'
+          TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5A_3_deteccao_objetos|5A_4_segmentacao|5A_5_vision_transformers|5D_4_dl_series_temporais)\.ipynb$'
           MLOPS_REGEX='(^|/)notebooks/06-mlops/.*\.ipynb$'
           NEEDS_TORCH="false"
           NEEDS_MLOPS="false"

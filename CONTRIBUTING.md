@@ -1,26 +1,26 @@
 # Contribuindo
 
-Obrigado por ajudar a melhorar o Math & Statistics for AI. Este repositorio e
-um curriculo educacional em portugues, baseado em notebooks Jupyter. O objetivo
-das contribuicoes e manter o material correto, executavel, didatico e facil de
+Obrigado por ajudar a melhorar o Math & Statistics for AI. Este repositório é
+um currículo educacional em português, baseado em notebooks Jupyter. O objetivo
+das contribuições é manter o material correto, executável, didático e fácil de
 revisar.
 
-## Tipos de contribuicao
+## Tipos de contribuição
 
-Contribuicoes bem-vindas:
+Contribuições bem-vindas:
 
-- Correcao de erros conceituais, matematicos, estatisticos ou de codigo.
-- Melhorias de clareza em explicacoes, exemplos e exercicios.
-- Novos exercicios acompanhados de solucoes de referencia.
-- Correcoes em links, referencias internas e dependencias.
-- Melhorias no validador, CI e organizacao do material.
+- Correção de erros conceituais, matemáticos, estatísticos ou de código.
+- Melhorias de clareza em explicações, exemplos e exercícios.
+- Novos exercícios acompanhados de soluções de referência.
+- Correções em links, referências internas e dependências.
+- Melhorias no validador, CI e organização do material.
 
 Antes de adicionar um notebook novo, abra uma issue descrevendo o objetivo, o
-modulo afetado e como ele se encaixa no curriculo.
+módulo afetado e como ele se encaixa no currículo.
 
 ## Ambiente local
 
-Use **Python 3.11 ou 3.12** (versoes suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
+Use **Python 3.11 ou 3.12** (versões suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
 ```bash
 python3.12 -m venv .venv
@@ -28,9 +28,9 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 ```
 
-Escolha o perfil de instalacao:
+Escolha o perfil de instalação:
 
-- Ambiente completo (padrao PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
+- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão):
 
 ```bash
 python -m pip install -r requirements.txt
@@ -64,11 +64,11 @@ Depois, abra os notebooks com:
 jupyter lab notebooks
 ```
 
-## Validacao obrigatoria
+## Validação obrigatória
 
-O repositorio aplica dois niveis complementares de verificacao no CI:
+O repositório aplica dois níveis complementares de verificação no CI:
 
-### 1. Validacao leve (obrigatoria em todo PR)
+### 1. Validação leve (obrigatória em todo PR)
 
 Antes de abrir um pull request, execute:
 
@@ -77,26 +77,26 @@ python3 tools/validate_notebooks.py
 python3 -m unittest discover -s tests -v
 ```
 
-O validador e a suite de testes unitarios (workflow `Validate notebooks`, matriz Python 3.11 e 3.12 com check agregador `validate`) verificam rapidamente todos os notebooks e ferramentas sem executar o kernel:
+O validador e a suíte de testes unitários (workflow `Validate notebooks`, matriz Python 3.11 e 3.12 com check agregador `validate`) verificam rapidamente todos os notebooks e ferramentas sem executar o kernel:
 
-- JSON valido nos notebooks.
-- Cabecalho padrao na primeira celula.
-- Metadados obrigatorios do curso.
-- Sintaxe Python das celulas de codigo.
-- Referencias internas para notebooks existentes.
-- Tags `exercise` e `solution` consistentes e mutuamente exclusivas (sem tag dupla na mesma celula; `TAREFA DO ALUNO` em codigo apenas em celulas `exercise`).
-- Ausencia de placeholders genericos e caminhos temporarios.
-- Ausencia de outputs de erro (`output_type: error`) versionados.
-- Celulas com tag `exercise` permanecem sem outputs nem `execution_count`.
+- JSON válido nos notebooks.
+- Cabeçalho padrão na primeira célula.
+- Metadados obrigatórios do curso.
+- Sintaxe Python das células de código.
+- Referências internas para notebooks existentes.
+- Tags `exercise` e `solution` consistentes e mutuamente exclusivas (sem tag dupla na mesma célula; `TAREFA DO ALUNO` em código apenas em células `exercise`).
+- Ausência de placeholders genéricos e caminhos temporários.
+- Ausência de outputs de erro (`output_type: error`) versionados.
+- Células com tag `exercise` permanecem sem outputs nem `execution_count`.
 
-### 2. Gate de execucao (notebooks alterados e dependencias)
+### 2. Gate de execução (notebooks alterados e dependências)
 
 Em pull requests que alteram notebooks (`notebooks/**/*.ipynb`), arquivos
-`requirements*.txt`, o proprio runner (`tools/run_notebooks.py`) ou `tests/**`, o workflow
-`Execute changed notebooks` roda a suite unitaria completa (incluindo testes
-reais de execucao com `nbclient`) e executa os notebooks afetados de ponta a ponta em
-modo estrito e sem gravar alteracoes no checkout. Quando o PR nao altera nenhum
-notebook (por exemplo, apenas dependencias), o CI executa um smoke test minimo.
+`requirements*.txt`, o próprio runner (`tools/run_notebooks.py`) ou `tests/**`, o workflow
+`Execute changed notebooks` roda a suíte unitária completa (incluindo testes
+reais de execução com `nbclient`) e executa os notebooks afetados de ponta a ponta em
+modo estrito e sem gravar alterações no checkout. Quando o PR não altera nenhum
+notebook (por exemplo, apenas dependências), o CI executa um smoke test mínimo.
 
 Para reproduzir localmente o que o CI executa **sem modificar os arquivos `.ipynb`**:
 
@@ -105,32 +105,32 @@ python3 tools/run_notebooks.py --strict --no-write --files notebooks/<modulo>/<a
 ```
 
 Para **atualizar os outputs versionados** antes do commit (reescrevendo o `.ipynb`
-com a execucao limpa e removendo outputs de celulas `exercise` sem `solution`),
+com a execução limpa e removendo outputs de células `exercise` sem `solution`),
 rode o runner sem `--no-write`:
 
 ```bash
 python3 tools/run_notebooks.py --strict --single notebooks/<modulo>/<arquivo>.ipynb
 ```
 
-Use `--report <caminho>` se quiser salvar o relatorio JSONL em outro destino
-(padrao: `.nb_run_report.jsonl`, ignorado pelo `.gitignore`).
+Use `--report <caminho>` se quiser salvar o relatório JSONL em outro destino
+(padrão: `.nb_run_report.jsonl`, ignorado pelo `.gitignore`).
 
-## Politica de notebooks
+## Política de notebooks
 
-Os notebooks deste repositorio sao materiais didaticos: commitamos os outputs
-(graficos, prints, tabelas) para que o GitHub renderize os resultados sem
-precisar executar localmente. Esse e um diferencial pedagogico do projeto.
+Os notebooks deste repositório são materiais didáticos: commitamos os outputs
+(gráficos, prints, tabelas) para que o GitHub renderize os resultados sem
+precisar executar localmente. Esse é um diferencial pedagógico do projeto.
 
-Regras especificas:
+Regras específicas:
 
-- Celulas de aula e de `solution` devem trazer os outputs gerados pela
-  execucao limpa do notebook.
-- Celulas `exercise` (scaffolds para o aluno) **nao** devem carregar outputs.
-- Nenhum output committado pode ser de erro (traceback). Re-execute ate sair
+- Células de aula e de `solution` devem trazer os outputs gerados pela
+  execução limpa do notebook.
+- Células `exercise` (scaffolds para o aluno) **não** devem carregar outputs.
+- Nenhum output commitado pode ser de erro (traceback). Reexecute até sair
   limpo antes de commitar.
 
-Antes de submeter mudancas, re-execute o notebook afetado de ponta a ponta
-para garantir que os outputs versionados refletem o codigo atual. Pode usar:
+Antes de submeter mudanças, reexecute o notebook afetado de ponta a ponta
+para garantir que os outputs versionados refletem o código atual. Pode usar:
 
 ```bash
 python3 tools/run_notebooks.py --single notebooks/<modulo>/<arquivo>.ipynb
@@ -138,28 +138,28 @@ python3 tools/run_notebooks.py --single notebooks/<modulo>/<arquivo>.ipynb
 
 ou rodar pelo Jupyter normalmente.
 
-## Padrao de exercicios
+## Padrão de exercícios
 
-- Enunciados de pratica devem usar a expressao `TAREFA DO ALUNO`.
-- Celulas de pratica devem receber exclusivamente a tag `exercise` (sem outputs nem `execution_count`).
-- Celulas com implementacao de referencia devem receber exclusivamente a tag `solution` (nunca combinada com `exercise` na mesma celula e sem `TAREFA DO ALUNO`).
-- Cada grupo de celulas `exercise` deve ter uma solucao adjacente em ate 3 celulas depois.
+- Enunciados de prática devem usar a expressão `TAREFA DO ALUNO`.
+- Células de prática devem receber exclusivamente a tag `exercise` (sem outputs nem `execution_count`).
+- Células com implementação de referência devem receber exclusivamente a tag `solution` (nunca combinada com `exercise` na mesma célula e sem `TAREFA DO ALUNO`).
+- Cada grupo de células `exercise` deve ter uma solução adjacente em até 3 células depois.
 
-## Estilo de conteudo
+## Estilo de conteúdo
 
-- Escreva em portugues.
-- Prefira exemplos pequenos, reprodutiveis e didaticos.
+- Escreva em português.
+- Prefira exemplos pequenos, reprodutíveis e didáticos.
 - Evite depender de credenciais, caminhos locais ou datasets privados.
-- Mantenha links relativos quando apontar para arquivos do repositorio.
-- Evite mudancas mecanicas em muitos notebooks no mesmo PR quando a alteracao
+- Mantenha links relativos quando apontar para arquivos do repositório.
+- Evite mudanças mecânicas em muitos notebooks no mesmo PR quando a alteração
   conceitual for pequena.
 
 ## Fluxo de pull request
 
 1. Crie uma branch a partir de `main`.
-2. Faca mudancas focadas em um unico tema.
+2. Faça mudanças focadas em um único tema.
 3. Rode `python3 tools/validate_notebooks.py` e `python3 -m unittest discover -s tests -v`.
-4. Abra um pull request usando o template do repositorio.
-5. Aguarde CI verde e revisao.
+4. Abra um pull request usando o template do repositório.
+5. Aguarde CI verde e revisão.
 
-Pull requests para `main` devem passar pelo CI e por revisao antes do merge.
+Pull requests para `main` devem passar pelo CI e por revisão antes do merge.

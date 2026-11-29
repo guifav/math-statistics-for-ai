@@ -1,5 +1,5 @@
-name: Pedido de conteudo
-description: Sugira novo notebook, exercicio, exemplo ou melhoria didatica.
+name: Pedido de conteúdo
+description: Sugira novo notebook, exercício, exemplo ou melhoria didática.
 title: "[conteudo]: "
 labels:
   - enhancement
@@ -7,9 +7,9 @@ body:
   - type: input
     id: module
     attributes:
-      label: Modulo ou tema
-      description: Informe onde o conteudo se encaixa no curriculo.
-      placeholder: 01 - Estatistica / Inferencia bayesiana
+      label: Módulo ou tema
+      description: Informe onde o conteúdo se encaixa no currículo.
+      placeholder: 01 - Estatística / Inferência bayesiana
     validations:
       required: true
   - type: textarea
@@ -23,13 +23,13 @@ body:
     id: proposal
     attributes:
       label: Proposta
-      description: Descreva o notebook, exercicio, exemplo ou melhoria sugerida.
+      description: Descreva o notebook, exercício, exemplo ou melhoria sugerida.
     validations:
       required: true
   - type: textarea
     id: references
     attributes:
-      label: Referencias
+      label: Referências
       description: Links, livros, artigos ou materiais que ajudam a validar a proposta.
     validations:
       required: false

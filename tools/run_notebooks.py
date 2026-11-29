@@ -31,43 +31,53 @@ import time
 import traceback
 from pathlib import Path
 
-import nbformat
-from nbclient import NotebookClient
-from nbclient.exceptions import CellExecutionError
+try:
+    import nbformat
+    from nbclient import NotebookClient
+    from nbclient.exceptions import CellExecutionError
+except ModuleNotFoundError:  # pragma: no cover - allows CLI/discovery without nbclient
+    nbformat = None  # type: ignore[assignment]
+    NotebookClient = None  # type: ignore[assignment,misc]
+    CellExecutionError = Exception  # type: ignore[assignment,misc]
 
 
-class _ScaffoldTolerantClient(NotebookClient):
-    """NotebookClient subclass that lets errors raise in scaffold cells
-    (tag `exercise` without `solution`) but does not propagate them. Solution
-    and untagged cells use the standard behaviour controlled by `allow_errors`.
+if NotebookClient is not None:
 
-    nbclient honours `cell.metadata.tags` containing `raises-exception` to
-    allow errors per-cell. We attach that tag at runtime to scaffold cells so
-    the rest of the notebook keeps running even under `allow_errors=False`."""
+    class _ScaffoldTolerantClient(NotebookClient):
+        """NotebookClient subclass that lets errors raise in scaffold cells
+        (tag `exercise` without `solution`) but does not propagate them. Solution
+        and untagged cells use the standard behaviour controlled by `allow_errors`.
 
-    last_cell_index: int | None = None
+        nbclient honours `cell.metadata.tags` containing `raises-exception` to
+        allow errors per-cell. We attach that tag at runtime to scaffold cells so
+        the rest of the notebook keeps running even under `allow_errors=False`."""
 
-    async def async_execute_cell(
-        self, cell, cell_index, execution_count=None, store_history=True
-    ):
-        self.last_cell_index = cell_index
-        tags = (cell.metadata or {}).get("tags") or []
-        scaffold = (
-            cell.cell_type == "code"
-            and "exercise" in tags
-            and "solution" not in tags
-        )
-        if scaffold and "raises-exception" not in tags:
-            cell.metadata.setdefault("tags", []).append("raises-exception")
-        try:
-            return await super().async_execute_cell(
-                cell, cell_index, execution_count=execution_count, store_history=store_history
+        last_cell_index: int | None = None
+
+        async def async_execute_cell(
+            self, cell, cell_index, execution_count=None, store_history=True
+        ):
+            self.last_cell_index = cell_index
+            tags = (cell.metadata or {}).get("tags") or []
+            scaffold = (
+                cell.cell_type == "code"
+                and "exercise" in tags
+                and "solution" not in tags
             )
-        finally:
-            if scaffold:
-                # Leave the source/outputs alone but undo the runtime-only tag
-                new_tags = [t for t in (cell.metadata.get("tags") or []) if t != "raises-exception"]
-                cell.metadata["tags"] = new_tags
+            if scaffold and "raises-exception" not in tags:
+                cell.metadata.setdefault("tags", []).append("raises-exception")
+            try:
+                return await super().async_execute_cell(
+                    cell, cell_index, execution_count=execution_count, store_history=store_history
+                )
+            finally:
+                if scaffold:
+                    # Leave the source/outputs alone but undo the runtime-only tag
+                    new_tags = [t for t in (cell.metadata.get("tags") or []) if t != "raises-exception"]
+                    cell.metadata["tags"] = new_tags
+
+else:
+    _ScaffoldTolerantClient = None  # type: ignore[assignment,misc]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -146,12 +156,21 @@ def _collect_cell_errors(nb) -> tuple[int, int, int, str | None, int | None]:
     return n_cells, n_errors, scaffold_errors, first_error, first_error_cell
 
 
+def _require_execution_deps() -> None:
+    if nbformat is None or _ScaffoldTolerantClient is None:
+        raise ModuleNotFoundError(
+            "nbformat and nbclient are required to execute notebooks; "
+            "install requirements-base.txt"
+        )
+
+
 def execute_one(
     path: Path,
     timeout: int,
     allow_errors: bool,
     write: bool = True,
 ) -> dict:
+    _require_execution_deps()
     started = time.monotonic()
     rec: dict = {"path": _display_path(path), "status": "unknown"}
     nb = None
@@ -300,6 +319,12 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 2
+
+    try:
+        _require_execution_deps()
+    except ModuleNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
     report_path.parent.mkdir(parents=True, exist_ok=True)
 

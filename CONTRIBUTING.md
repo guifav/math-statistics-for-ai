@@ -30,19 +30,19 @@ python -m pip install --upgrade pip
 
 Escolha o perfil de instalacao:
 
-- Ambiente completo (padrao PyPI, todos os 54 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
+- Ambiente completo (padrao PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (50/54 notebooks, sem PyTorch):
+- Ambiente leve (54/58 notebooks, sem PyTorch):
 
 ```bash
 python -m pip install -r requirements-base.txt
 ```
 
-- Ambiente completo CPU-only no Linux (todos os 54 notebooks, sem bibliotecas NVIDIA):
+- Ambiente completo CPU-only no Linux (todos os 58 notebooks, sem bibliotecas NVIDIA):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -72,10 +72,10 @@ Antes de abrir um pull request, execute:
 
 ```bash
 python3 tools/validate_notebooks.py
+python3 -m unittest discover -s tests -v
 ```
 
-O validador (workflow `Validate notebooks`, check `validate`) verifica rapidamente
-todos os notebooks sem executar o kernel:
+O validador e a suite de testes unitarios (workflow `Validate notebooks`, matriz Python 3.11 e 3.12 com check agregador `validate`) verificam rapidamente todos os notebooks e ferramentas sem executar o kernel:
 
 - JSON valido nos notebooks.
 - Cabecalho padrao na primeira celula.
@@ -90,8 +90,9 @@ todos os notebooks sem executar o kernel:
 ### 2. Gate de execucao (notebooks alterados e dependencias)
 
 Em pull requests que alteram notebooks (`notebooks/**/*.ipynb`), arquivos
-`requirements*.txt` ou o proprio runner (`tools/run_notebooks.py`), o workflow
-`Execute changed notebooks` executa os notebooks afetados de ponta a ponta em
+`requirements*.txt`, o proprio runner (`tools/run_notebooks.py`) ou `tests/**`, o workflow
+`Execute changed notebooks` roda a suite unitaria completa (incluindo testes
+reais de execucao com `nbclient`) e executa os notebooks afetados de ponta a ponta em
 modo estrito e sem gravar alteracoes no checkout. Quando o PR nao altera nenhum
 notebook (por exemplo, apenas dependencias), o CI executa um smoke test minimo.
 
@@ -156,7 +157,7 @@ ou rodar pelo Jupyter normalmente.
 
 1. Crie uma branch a partir de `main`.
 2. Faca mudancas focadas em um unico tema.
-3. Rode `python3 tools/validate_notebooks.py`.
+3. Rode `python3 tools/validate_notebooks.py` e `python3 -m unittest discover -s tests -v`.
 4. Abra um pull request usando o template do repositorio.
 5. Aguarde CI verde e revisao.
 

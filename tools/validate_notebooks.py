@@ -831,6 +831,7 @@ def validate_repository() -> list[str]:
         ".gitignore",
         ".github",
         "tools",
+        "tests",
         "notebooks",
         ".git",
     }

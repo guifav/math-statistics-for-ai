@@ -11,6 +11,9 @@ torchvision>=0.17,<1
 transformers>=4.40,<6
 peft>=0.12,<1
 
+# Stack Series Temporais avancado (Modulo 05D: Prophet)
+prophet>=1.1,<2
+
 # Stack MLOps (Modulo 06: APIs, tracking, model registry e serializacao segura)
 fastapi>=0.115,<1
 httpx>=0.27,<1

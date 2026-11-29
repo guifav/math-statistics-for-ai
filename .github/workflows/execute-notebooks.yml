@@ -66,9 +66,11 @@ jobs:
           : > "${TARGET_FILE}"
           TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5A_3_deteccao_objetos|5A_4_segmentacao|5A_5_vision_transformers|5C_1_gans|5C_2_vaes|5C_3_diffusion_models_parte1|5C_3_diffusion_models_parte2|5C_4_finetuning_generativo|5C_5_multimodal_ai|5D_4_dl_series_temporais)\.ipynb$'
           HF_REGEX='(^|/)(5C_4_finetuning_generativo)\.ipynb$'
+          PROPHET_REGEX='(^|/)(5D_2_arima_prophet)\.ipynb$'
           MLOPS_REGEX='(^|/)notebooks/06-mlops/.*\.ipynb$'
           NEEDS_TORCH="false"
           NEEDS_HF="false"
+          NEEDS_PROPHET="false"
           NEEDS_MLOPS="false"
           TARGET_MODE=""
           TARGET_MODULE=""
@@ -92,6 +94,9 @@ jobs:
               if [[ "${nb}" =~ ${HF_REGEX} ]]; then
                 NEEDS_HF="true"
               fi
+              if [[ "${nb}" =~ ${PROPHET_REGEX} ]]; then
+                NEEDS_PROPHET="true"
+              fi
               if [[ "${nb}" =~ ${MLOPS_REGEX} ]]; then
                 NEEDS_MLOPS="true"
               fi
@@ -102,6 +107,7 @@ jobs:
             if [[ "${TARGET_MODULE}" == "all" ]]; then
               NEEDS_TORCH="true"
               NEEDS_HF="true"
+              NEEDS_PROPHET="true"
               NEEDS_MLOPS="true"
               TARGET_MODE="all"
             else
@@ -112,6 +118,9 @@ jobs:
                 fi
                 if [[ "${nb}" =~ ${HF_REGEX} ]]; then
                   NEEDS_HF="true"
+                fi
+                if [[ "${nb}" =~ ${PROPHET_REGEX} ]]; then
+                  NEEDS_PROPHET="true"
                 fi
                 if [[ "${nb}" =~ ${MLOPS_REGEX} ]]; then
                   NEEDS_MLOPS="true"
@@ -126,11 +135,13 @@ jobs:
             echo "module=${TARGET_MODULE}"
             echo "needs_torch=${NEEDS_TORCH}"
             echo "needs_hf=${NEEDS_HF}"
+            echo "needs_prophet=${NEEDS_PROPHET}"
             echo "needs_mlops=${NEEDS_MLOPS}"
           } >> "${GITHUB_OUTPUT}"
           echo "Target mode: ${TARGET_MODE}"
           echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
           echo "Needs HuggingFace/PEFT stack: ${NEEDS_HF}"
+          echo "Needs Prophet: ${NEEDS_PROPHET}"
           echo "Needs MLOps stack: ${NEEDS_MLOPS}"
           if [[ -s "${TARGET_FILE}" ]]; then
             echo "Notebooks alvo:"
@@ -155,6 +166,11 @@ jobs:
         run: |
           python -m pip install \
             'transformers>=4.40,<6' 'peft>=0.12,<1'
+
+      - name: Install Prophet (when required)
+        if: steps.targets.outputs.needs_prophet == 'true'
+        run: |
+          python -m pip install 'prophet>=1.1,<2'
 
       - name: Install MLOps stack (when required)
         if: steps.targets.outputs.needs_mlops == 'true'

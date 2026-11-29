@@ -36,7 +36,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (38/58 notebooks, sem PyTorch/HF/MLOps):
+- Ambiente leve (37/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -47,7 +47,7 @@ python -m pip install -r requirements-base.txt
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -55,7 +55,7 @@ python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 Depois, abra os notebooks com:

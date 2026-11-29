@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 58
-- **Celulas:** 2412 (1517 markdown, 895 codigo)
+- **Celulas:** 2400 (1509 markdown, 891 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (38/58 notebooks, sem PyTorch/HF/MLOps):
+- Ambiente leve (37/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -62,7 +62,7 @@ python -m pip install -r requirements-base.txt
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -70,7 +70,7 @@ python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 Depois, abra o Jupyter Lab:
@@ -183,9 +183,9 @@ python3 -m unittest discover -s tests -v
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
-| [`5D_1_series_temporais_fundamentos.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_1_series_temporais_fundamentos.ipynb) | 55 | Componentes temporais, estacionariedade, ACF, PACF, diferenciacao e suavizacao. |
-| [`5D_2_arima_prophet.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb) | 42 | ARIMA, SARIMA, Prophet, decomposicao, sazonalidade e validacao temporal. |
-| [`5D_3_ml_series_temporais_parte1.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte1.ipynb) | 41 | Feature engineering temporal, lag features, rolling windows, sliding window, modelos de regressao, validacao walk-forward e erros comuns. |
+| [`5D_1_series_temporais_fundamentos.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_1_series_temporais_fundamentos.ipynb) | 52 | Componentes temporais, estacionariedade, ACF, PACF, diferenciacao e suavizacao. |
+| [`5D_2_arima_prophet.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb) | 31 | ARIMA, SARIMA, Prophet, decomposicao, sazonalidade e validacao temporal. |
+| [`5D_3_ml_series_temporais_parte1.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte1.ipynb) | 43 | Feature engineering temporal, lag features, rolling windows, sliding window, modelos de regressao, validacao walk-forward e erros comuns. |
 | [`5D_3_ml_series_temporais_parte2.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte2.ipynb) | 48 | Resumo, checklist de boas praticas, conexoes com o curriculo e praticas avancadas de lags, rolling features e walk-forward com Scikit-Learn. |
 | [`5D_4_dl_series_temporais.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb) | 81 | RNN, LSTM, GRU, TCN, Transformers e previsao sequencial multi-step. |
 
@@ -209,7 +209,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (38/58 notebooks, com Jupyter e sem PyTorch/HF/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack Generative AI (`transformers`, `peft`) e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (37/58 notebooks, com Jupyter e sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack Generative AI (`transformers`, `peft`), `prophet` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

@@ -1,41 +1,41 @@
-# Politica de Seguranca
+# Política de Segurança
 
-Este e um repositorio educacional, mas ainda pode receber problemas de
-seguranca, como exposicao acidental de credenciais, exemplos inseguros ou
-dependencias vulneraveis.
+Este é um repositório educacional, mas ainda pode receber problemas de
+segurança, como exposição acidental de credenciais, exemplos inseguros ou
+dependências vulneráveis.
 
 ## Como reportar
 
-Nao abra uma issue publica para vulnerabilidades sensiveis.
+Não abra uma issue pública para vulnerabilidades sensíveis.
 
-Use o recurso "Report a vulnerability" do GitHub, quando disponivel, ou entre
-em contato diretamente com o mantenedor do repositorio.
+Use o recurso "Report a vulnerability" do GitHub, quando disponível, ou entre
+em contato diretamente com o mantenedor do repositório.
 
 Inclua no relato:
 
 - Arquivo ou notebook afetado.
-- Descricao objetiva do risco.
-- Passos para reproduzir, quando aplicavel.
+- Descrição objetiva do risco.
+- Passos para reproduzir, quando aplicável.
 - Impacto esperado.
-- Sugestao de correcao, se houver.
+- Sugestão de correção, se houver.
 
 ## Escopo
 
-Sao considerados dentro do escopo:
+São considerados dentro do escopo:
 
 - Credenciais, tokens ou caminhos privados versionados por engano.
-- Exemplos que ensinem praticas inseguras sem aviso didatico.
-- Dependencias com vulnerabilidades relevantes para execucao local.
+- Exemplos que ensinem práticas inseguras sem aviso didático.
+- Dependências com vulnerabilidades relevantes para execução local.
 - Notebooks que executem comandos inesperados ou destrutivos.
 
 Ficam fora do escopo:
 
-- Relatos sem impacto pratico demonstravel.
-- Vulnerabilidades em servicos externos nao controlados por este repositorio.
-- Alertas automatizados sem contexto ou caminho de exploracao.
+- Relatos sem impacto prático demonstrável.
+- Vulnerabilidades em serviços externos não controlados por este repositório.
+- Alertas automatizados sem contexto ou caminho de exploração.
 
 ## Expectativa de resposta
 
-O mantenedor tentara confirmar o recebimento, avaliar o risco e planejar a
-correcao conforme disponibilidade. Correcoes aceitas devem passar pelo mesmo
-processo de pull request e validacao do projeto.
+O mantenedor tentará confirmar o recebimento, avaliar o risco e planejar a
+correção conforme disponibilidade. Correções aceitas devem passar pelo mesmo
+processo de pull request e validação do projeto.

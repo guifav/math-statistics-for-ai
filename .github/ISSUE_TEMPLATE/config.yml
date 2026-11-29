@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Reportar vulnerabilidade
     url: https://github.com/guifav/math-statistics-for-ai/security/policy
-    about: Leia a politica de seguranca antes de reportar problemas sensiveis.
+    about: Leia a política de segurança antes de reportar problemas sensíveis.

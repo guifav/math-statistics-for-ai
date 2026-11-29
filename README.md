@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 58
-- **Celulas:** 2608 (1682 markdown, 926 codigo)
+- **Celulas:** 2571 (1662 markdown, 909 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (54/58 notebooks, sem PyTorch):
+- Ambiente leve (51/58 notebooks, sem PyTorch/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -62,6 +62,7 @@ python -m pip install -r requirements-base.txt
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
+python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -69,6 +70,7 @@ python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https:/
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
+python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 Depois, abra o Jupyter Lab:
@@ -191,10 +193,10 @@ python3 -m unittest discover -s tests -v
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
-| [`6_1_deploy_modelos.ipynb`](notebooks/06-mlops/6_1_deploy_modelos.ipynb) | 31 | Serializacao, API, contratos, versionamento, health checks e preparacao para producao. |
-| [`6_2_mlflow_tracking.ipynb`](notebooks/06-mlops/6_2_mlflow_tracking.ipynb) | 27 | Experimentos, parametros, metricas, artifacts, model registry e comparacao de runs. |
-| [`6_3_monitoramento_drift.ipynb`](notebooks/06-mlops/6_3_monitoramento_drift.ipynb) | 37 | Data drift, concept drift, PSI, KS test, thresholds, alertas e retraining. |
-| [`6_4_pipelines_automatizados.ipynb`](notebooks/06-mlops/6_4_pipelines_automatizados.ipynb) | 40 | CI/CD, testes, orquestracao, feature stores, DVC e pipelines end-to-end. |
+| [`6_1_deploy_modelos.ipynb`](notebooks/06-mlops/6_1_deploy_modelos.ipynb) | 26 | Serializacao, API, contratos, versionamento, health checks e preparacao para producao. |
+| [`6_2_mlflow_tracking.ipynb`](notebooks/06-mlops/6_2_mlflow_tracking.ipynb) | 25 | Experimentos, parametros, metricas, artifacts, model registry e comparacao de runs. |
+| [`6_3_monitoramento_drift.ipynb`](notebooks/06-mlops/6_3_monitoramento_drift.ipynb) | 24 | Data drift, concept drift, PSI, KS test, thresholds, alertas e retraining. |
+| [`6_4_pipelines_automatizados.ipynb`](notebooks/06-mlops/6_4_pipelines_automatizados.ipynb) | 23 | CI/CD, testes, orquestracao, feature stores, DVC e pipelines end-to-end. |
 
 ## Politica de Exercicios
 
@@ -207,7 +209,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (54/58 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (com Jupyter e sem PyTorch/MLOps); `requirements.txt` adiciona `torch`, `torchvision` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

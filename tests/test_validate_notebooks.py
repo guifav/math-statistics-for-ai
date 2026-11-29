@@ -375,14 +375,16 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         errors = self._validate(nb_far)
         self.assertTrue(any("no adjacent 'solution' cell" in e for e in errors))
 
-        # Combined exercise+solution tag in same cell -> passes
+        # Combined exercise+solution tag in same cell -> forbidden by Rules 5 & 19
         nb_same = _base_notebook(
             cells=[
                 _header_cell(),
                 _code_cell("a = 10\nprint(a)", cell_id="exsol1", execution_count=1, tags=["exercise", "solution"]),
             ]
         )
-        self.assertEqual(self._validate(nb_same), [])
+        errors_same = self._validate(nb_same)
+        self.assertTrue(any("must not carry both 'exercise' and 'solution' tags" in e for e in errors_same))
+        self.assertTrue(any("no adjacent 'solution' cell" in e for e in errors_same))
 
     # ------------------------------------------------------------------
     # Rule 6: valid cell id in nbformat 4.5, error outputs, scaffold outputs
@@ -707,6 +709,69 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             with self.subTest(allowed=snippet):
                 nb = _base_notebook(cells=[_header_cell(), _code_cell(snippet, cell_id="c1", execution_count=1)])
                 self.assertEqual(self._validate(nb), [])
+
+    # ------------------------------------------------------------------
+    # Rule 19: strict separation of exercise vs solution tags
+    # ------------------------------------------------------------------
+    def test_rule19_forbids_dual_tags_and_misplaced_tarefa_in_code(self) -> None:
+        # Dual tags on code cell -> rejected
+        nb_dual_code = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("x = 1\nprint(x)", cell_id="c1", execution_count=1, tags=["exercise", "solution"]),
+            ]
+        )
+        self.assertTrue(
+            any("must not carry both 'exercise' and 'solution' tags" in e for e in self._validate(nb_dual_code))
+        )
+
+        # Dual tags on markdown cell -> rejected
+        nb_dual_md = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("### Exercicio 1", cell_id="m1", tags=["exercise", "solution"]),
+                _code_cell("x = 1\nprint(x)", cell_id="s1", execution_count=1, tags=["solution"]),
+            ]
+        )
+        self.assertTrue(
+            any("must not carry both 'exercise' and 'solution' tags" in e for e in self._validate(nb_dual_md))
+        )
+
+        # Code cell with TAREFA DO ALUNO tagged only solution -> rejected
+        nb_tarefa_sol = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("# TAREFA DO ALUNO\nx = 1\nprint(x)", cell_id="s1", execution_count=1, tags=["solution"]),
+            ]
+        )
+        self.assertTrue(
+            any("code cell with 'TAREFA DO ALUNO' must be tagged 'exercise'" in e for e in self._validate(nb_tarefa_sol))
+        )
+
+        # Code cell with TAREFA DO ALUNO and no tags -> rejected
+        nb_tarefa_untagged = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("# TAREFA DO ALUNO\nx = 1", cell_id="c1", execution_count=1),
+            ]
+        )
+        self.assertTrue(
+            any(
+                "code cell with 'TAREFA DO ALUNO' must be tagged 'exercise'" in e
+                for e in self._validate(nb_tarefa_untagged)
+            )
+        )
+
+        # Clean adjacent exercise scaffold + solution pair -> accepted
+        nb_clean = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("### Exercicio 1", cell_id="m1", tags=["exercise"]),
+                _code_cell("# TAREFA DO ALUNO\nx = None", cell_id="ex1", execution_count=None, tags=["exercise"]),
+                _code_cell("x = 42\nprint(x)", cell_id="sol1", execution_count=2, tags=["solution"]),
+            ]
+        )
+        self.assertEqual(self._validate(nb_clean), [])
 
     # ------------------------------------------------------------------
     # Repository-level validation

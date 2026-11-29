@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 54
-- **Celulas:** 2594 (1672 markdown, 922 codigo)
+- **Celulas:** 2592 (1670 markdown, 922 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -133,7 +133,7 @@ python3 tools/validate_notebooks.py
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
-| [`4_1_fundamentos_redes_neurais.ipynb`](notebooks/04-deep-learning/4_1_fundamentos_redes_neurais.ipynb) | 39 | Neuronios, ativacoes, perceptron, MLP, backpropagation e treinamento basico. |
+| [`4_1_fundamentos_redes_neurais.ipynb`](notebooks/04-deep-learning/4_1_fundamentos_redes_neurais.ipynb) | 37 | Neuronios, ativacoes, perceptron, MLP, backpropagation e treinamento basico. |
 | [`4_2_arquiteturas_deep.ipynb`](notebooks/04-deep-learning/4_2_arquiteturas_deep.ipynb) | 41 | CNNs, RNNs, Transformers, profundidade, conectividade e hierarquia de features. |
 | [`4_3_treinamento_deep.ipynb`](notebooks/04-deep-learning/4_3_treinamento_deep.ipynb) | 39 | Inicializacao, otimizadores, regularizacao, normalizacao, schedules e diagnostico. |
 | [`4_4_transfer_learning.ipynb`](notebooks/04-deep-learning/4_4_transfer_learning.ipynb) | 35 | Feature extraction, fine-tuning, congelamento de camadas e adaptacao de modelos. |

@@ -139,6 +139,167 @@ TAREFA_PROSE_LEAK_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Rule 17: raw Python exercise scaffold saved in a markdown cell outside
+# CommonMark fenced code blocks and outside per-block inline code spans.
+# Triggers only when `TAREFA DO ALUNO` appears outside fences/inline code AND
+# the same stripped text contains concrete raw Python code evidence:
+#   - a raw Python assignment at start of line (`var = ...`, including `= None`),
+#   - a glued/inline `= None` at end of line or before a `#` comment
+#     (e.g. `ACF.= None`, `ACF.= None # TAREFA DO ALUNO`), or
+#   - a top-level Python statement (`def`, `class`, `import`, `from ... import`,
+#     `print(`).
+# Pure markdown headings (`# TAREFA DO ALUNO: explique`, `# TAREFA DO ALUNO` +
+# `# REFERENCIAS`), inline code spans (`` `x = None` ``), and fenced blocks
+# (``` / ~~~ / ````, including fences indented inside list items) are allowed.
+MD_RAW_ASSIGN_RE = re.compile(
+    r"^\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*=(?!=)", re.M
+)
+MD_TRAILING_NONE_ASSIGN_RE = re.compile(r"=\s*None\b[ \t]*(?:#|$)", re.M)
+MD_RAW_PY_STMT_RE = re.compile(
+    r"^\s*(?:def\s+\w+\s*\(|class\s+\w+\s*[\(:]|import\s+\S+|from\s+\S+\s+import\s+|print\s*\()",
+    re.M,
+)
+COMMONMARK_FENCE_MARKER_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+COMMONMARK_LIST_ITEM_RE = re.compile(r"^([ ]*)(?:[-+*]|\d{1,9}[.)])([ ]+|$)")
+BLANK_LINE_SPLIT_RE = re.compile(r"(\n[ \t]*\n)")
+
+# Rule 18: absolute temporary paths (`/tmp`, `/tmp/...`, `/private/tmp`,
+# `/private/tmp/...`) are not portable (especially on Windows) and must not
+# appear in notebook cells. Relative paths (`./tmp/...`, `../tmp/...`,
+# `dir/tmp/...`), URLs (`https://example.com/tmp/...`), and sibling names
+# (`/tmp_other`) are allowed.
+ABS_TMP_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:/\-])/(?:private/)?tmp(?:/|(?=['\"`\s\)\],;]|$))"
+)
+
+
+def _strip_markdown_fences(text: str) -> str:
+    """Remove CommonMark fenced code blocks (backticks or tildes, length >= 3).
+
+    Tracks the opening fence character/length `n` and active list-item content
+    indentation so nested shorter fences (``` inside ````), mismatched fence
+    characters, and fences indented inside list items are handled accurately.
+    """
+    kept: list[str] = []
+    list_indents: list[int] = []
+    fence_char: str | None = None
+    fence_len = 0
+    fence_container_indent = 0
+
+    for line in text.splitlines():
+        expanded = line.expandtabs(4)
+        stripped = expanded.lstrip(" ")
+        leading = len(expanded) - len(stripped)
+
+        if fence_char is not None:
+            # CommonMark §4.5: exiting the enclosing list container closes an
+            # unclosed fence and processes the dedented line outside it.
+            if stripped and fence_container_indent > 0 and leading < fence_container_indent:
+                fence_char = None
+                fence_len = 0
+                fence_container_indent = 0
+            else:
+                close_limit = fence_container_indent + 3
+                if leading <= close_limit and stripped.startswith(fence_char * fence_len):
+                    rest = stripped.lstrip(fence_char)
+                    if not rest.strip(" \t"):
+                        fence_char = None
+                        fence_len = 0
+                        fence_container_indent = 0
+                continue
+
+        if not stripped:
+            kept.append(line)
+            continue
+
+        # Pop list levels that are deeper than this non-blank line's indentation.
+        while list_indents and leading < list_indents[-1]:
+            list_indents.pop()
+        current_list_indent = list_indents[-1] if list_indents else 0
+
+        # Check for a fenced code block opener allowed at this indentation.
+        if leading <= current_list_indent + 3:
+            fm = COMMONMARK_FENCE_MARKER_RE.match(stripped)
+            if fm:
+                marker, info = fm.group(1), fm.group(2)
+                # CommonMark §4.5: backtick fence info strings cannot contain '`'.
+                if not (marker[0] == "`" and "`" in info):
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    fence_container_indent = current_list_indent
+                    continue
+
+            # Track list-item content indentation for nested fences.
+            lm = COMMONMARK_LIST_ITEM_RE.match(expanded)
+            if lm:
+                content_indent = len(lm.group(0)) + (0 if lm.group(2) else 1)
+                list_indents.append(content_indent)
+
+        kept.append(line)
+
+    return "\n".join(kept)
+
+
+def _strip_inline_code_in_block(block: str) -> str:
+    """Remove CommonMark inline code spans (`...`, ``...``) within one block."""
+    out: list[str] = []
+    i = 0
+    n = len(block)
+    while i < n:
+        if block[i] == "`":
+            j = i
+            while j < n and block[j] == "`":
+                j += 1
+            tick_len = j - i
+            k = j
+            closed = False
+            while k < n:
+                if block[k] == "`":
+                    m = k
+                    while m < n and block[m] == "`":
+                        m += 1
+                    if m - k == tick_len:
+                        out.append(" ")
+                        i = m
+                        closed = True
+                        break
+                    k = m
+                else:
+                    k += 1
+            if not closed:
+                out.append(block[i:j])
+                i = j
+        else:
+            out.append(block[i])
+            i += 1
+    return "".join(out)
+
+
+def _strip_markdown_inline_code(text: str) -> str:
+    """Remove CommonMark inline code spans per blank-line-separated block.
+
+    Isolating blocks prevents an unmatched backtick in one paragraph from
+    pairing with a backtick in a later paragraph and masking code between them.
+    """
+    parts = BLANK_LINE_SPLIT_RE.split(text)
+    return "".join(
+        part if idx % 2 == 1 else _strip_inline_code_in_block(part)
+        for idx, part in enumerate(parts)
+    )
+
+
+def _md_has_raw_exercise_scaffold(text: str) -> bool:
+    """Rule 17: detect raw Python exercise scaffolds saved as markdown."""
+    plain = _strip_markdown_inline_code(_strip_markdown_fences(text))
+    if "TAREFA DO ALUNO" not in plain:
+        return False
+
+    return bool(
+        MD_RAW_ASSIGN_RE.search(plain)
+        or MD_TRAILING_NONE_ASSIGN_RE.search(plain)
+        or MD_RAW_PY_STMT_RE.search(plain)
+    )
+
 
 def _first_line_has_glued_lang(first_line: str) -> bool:
     """Detect `lang` glued to identifier on a fence opener.
@@ -397,6 +558,13 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             )
         if TEMP_SESSION_PATH in text or LEGACY_WORKDIR in text:
             errors.append(f"{path}: cell {cell_index}: contains temporary generation path")
+        # Rule 18: forbid non-portable absolute /tmp/ and /private/tmp/ paths.
+        tmp_match = ABS_TMP_PATH_RE.search(text)
+        if tmp_match:
+            errors.append(
+                f"{path}: cell {cell_index}: contains non-portable temporary path "
+                f"({tmp_match.group(0)!r})"
+            )
         for match in NOTEBOOK_REF_RE.finditer(text):
             notebook_name = match.group(1)
             if notebook_name not in notebook_names:
@@ -411,6 +579,15 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 errors.append(
                     f"{path}: cell {cell_index}: invalid cell id {cell_id!r} "
                     f"(must match ^[a-zA-Z0-9_-]+$)"
+                )
+
+        # Rule 16: nbformat 4.5 forbids code-only keys on non-code cells.
+        if cell_type != "code":
+            forbidden_keys = [k for k in ("execution_count", "outputs") if k in cell]
+            if forbidden_keys:
+                errors.append(
+                    f"{path}: cell {cell_index}: {cell_type} cell must not carry "
+                    f"code-only keys ({', '.join(forbidden_keys)})"
                 )
 
         # Rule 1: consecutive duplicate markdown cells.
@@ -434,6 +611,14 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             # comments inside a ` ```python `` block start with `# ` and would
             # otherwise be misread as markdown headings.
             text_no_fences = FENCE_BLOCK_RE.sub("", text)
+
+            # Rule 17: markdown cell containing a raw Python exercise scaffold
+            # outside CommonMark code fences and inline code spans.
+            if _md_has_raw_exercise_scaffold(text):
+                errors.append(
+                    f"{path}: cell {cell_index}: markdown cell contains raw Python "
+                    f"exercise scaffold outside a code fence (should be a code cell)"
+                )
 
             # Rule 8: heading marker glued to non-heading content on the
             # same line — fingerprint of the newline-stripping corruption.

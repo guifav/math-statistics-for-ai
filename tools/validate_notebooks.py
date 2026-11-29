@@ -139,28 +139,29 @@ TAREFA_PROSE_LEAK_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Rule 17: raw Python exercise scaffold saved in a markdown cell outside a
-# fenced code block and outside inline code spans.
-# Triggers on:
-#   (a) a raw Python `var = None` assignment anywhere in a cell mentioning
-#       `TAREFA DO ALUNO`, or `= None` on the same line as `TAREFA DO ALUNO`;
-#   (b) a single-`#` comment line `# TAREFA DO ALUNO` with Python-scaffold
-#       evidence (`# TAREFA DO ALUNO:`, a second single-`#` comment line, or
-#       a raw Python assignment line).
-# Pure markdown headings (`# TAREFA DO ALUNO` + prose, `### TAREFA DO ALUNO`),
-# inline code spans (`` `x = None` ``), and fenced blocks (``` / ~~~ / ````)
-# are allowed.
-MD_RAW_TAREFA_COMMENT_RE = re.compile(r"^\s*#(?!#)[ \t]*TAREFA DO ALUNO\b", re.M)
-MD_RAW_TAREFA_COLON_RE = re.compile(r"^\s*#(?!#)[ \t]*TAREFA DO ALUNO[ \t]*:", re.M)
-MD_SINGLE_HASH_LINE_RE = re.compile(r"^\s*#(?!#)[ \t]*\S", re.M)
+# Rule 17: raw Python exercise scaffold saved in a markdown cell outside
+# CommonMark fenced code blocks and outside per-block inline code spans.
+# Triggers only when `TAREFA DO ALUNO` appears outside fences/inline code AND
+# the same stripped text contains concrete raw Python code evidence:
+#   - a raw Python assignment at start of line (`var = ...`, including `= None`),
+#   - a glued/inline `= None` at end of line or before a `#` comment
+#     (e.g. `ACF.= None`, `ACF.= None # TAREFA DO ALUNO`), or
+#   - a top-level Python statement (`def`, `class`, `import`, `from ... import`,
+#     `print(`).
+# Pure markdown headings (`# TAREFA DO ALUNO: explique`, `# TAREFA DO ALUNO` +
+# `# REFERENCIAS`), inline code spans (`` `x = None` ``), and fenced blocks
+# (``` / ~~~ / ````, including fences indented inside list items) are allowed.
 MD_RAW_ASSIGN_RE = re.compile(
     r"^\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*=(?!=)", re.M
 )
-MD_RAW_NONE_ASSIGN_RE = re.compile(
-    r"^\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*=\s*None\b", re.M
+MD_TRAILING_NONE_ASSIGN_RE = re.compile(r"=\s*None\b[ \t]*(?:#|$)", re.M)
+MD_RAW_PY_STMT_RE = re.compile(
+    r"^\s*(?:def\s+\w+\s*\(|class\s+\w+\s*[\(:]|import\s+\S+|from\s+\S+\s+import\s+|print\s*\()",
+    re.M,
 )
-MD_NONE_ASSIGN_RE = re.compile(r"=\s*None\b")
-COMMONMARK_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+COMMONMARK_FENCE_MARKER_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+COMMONMARK_LIST_ITEM_RE = re.compile(r"^([ ]*)(?:[-+*]|\d{1,9}[.)])([ ]+|$)")
+BLANK_LINE_SPLIT_RE = re.compile(r"(\n[ \t]*\n)")
 
 # Rule 18: absolute temporary paths (`/tmp`, `/tmp/...`, `/private/tmp`,
 # `/private/tmp/...`) are not portable (especially on Windows) and must not
@@ -175,54 +176,81 @@ ABS_TMP_PATH_RE = re.compile(
 def _strip_markdown_fences(text: str) -> str:
     """Remove CommonMark fenced code blocks (backticks or tildes, length >= 3).
 
-    Tracks the opening fence character and length `n` so nested shorter fences
-    (e.g. ``` inside ````) and mismatched characters (~~~ inside ```) do not
-    close the outer fence prematurely.
+    Tracks the opening fence character/length `n` and active list-item content
+    indentation so nested shorter fences (``` inside ````), mismatched fence
+    characters, and fences indented inside list items are handled accurately.
     """
     kept: list[str] = []
+    list_indents: list[int] = []
     fence_char: str | None = None
     fence_len = 0
+    fence_open_indent = 0
+
     for line in text.splitlines():
-        if fence_char is None:
-            m = COMMONMARK_FENCE_OPEN_RE.match(line)
-            if m:
-                marker, info = m.group(1), m.group(2)
-                # CommonMark §4.5: backtick fence info strings cannot contain '`'.
-                if marker[0] == "`" and "`" in info:
-                    kept.append(line)
-                else:
-                    fence_char = marker[0]
-                    fence_len = len(marker)
-                continue
-            kept.append(line)
-        else:
-            stripped = line.lstrip(" ")
-            indent = len(line) - len(stripped)
-            if indent <= 3 and stripped.startswith(fence_char * fence_len):
+        expanded = line.expandtabs(4)
+        stripped = expanded.lstrip(" ")
+        leading = len(expanded) - len(stripped)
+        current_list_indent = list_indents[-1] if list_indents else 0
+
+        if fence_char is not None:
+            close_limit = max(fence_open_indent, current_list_indent) + 3
+            if leading <= close_limit and stripped.startswith(fence_char * fence_len):
                 rest = stripped.lstrip(fence_char)
                 if not rest.strip(" \t"):
                     fence_char = None
                     fence_len = 0
+                    fence_open_indent = 0
+            continue
+
+        if not stripped:
+            kept.append(line)
+            continue
+
+        # Pop list levels that are deeper than this non-blank line's indentation.
+        while list_indents and leading < list_indents[-1]:
+            list_indents.pop()
+        current_list_indent = list_indents[-1] if list_indents else 0
+
+        # Check for a fenced code block opener allowed at this indentation.
+        if leading <= current_list_indent + 3:
+            fm = COMMONMARK_FENCE_MARKER_RE.match(stripped)
+            if fm:
+                marker, info = fm.group(1), fm.group(2)
+                # CommonMark §4.5: backtick fence info strings cannot contain '`'.
+                if not (marker[0] == "`" and "`" in info):
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    fence_open_indent = leading
+                    continue
+
+            # Track list-item content indentation for nested fences.
+            lm = COMMONMARK_LIST_ITEM_RE.match(expanded)
+            if lm:
+                content_indent = len(lm.group(0)) + (0 if lm.group(2) else 1)
+                list_indents.append(content_indent)
+
+        kept.append(line)
+
     return "\n".join(kept)
 
 
-def _strip_markdown_inline_code(text: str) -> str:
-    """Remove CommonMark inline code spans (`...`, ``...``, etc.)."""
+def _strip_inline_code_in_block(block: str) -> str:
+    """Remove CommonMark inline code spans (`...`, ``...``) within one block."""
     out: list[str] = []
     i = 0
-    n = len(text)
+    n = len(block)
     while i < n:
-        if text[i] == "`":
+        if block[i] == "`":
             j = i
-            while j < n and text[j] == "`":
+            while j < n and block[j] == "`":
                 j += 1
             tick_len = j - i
             k = j
             closed = False
             while k < n:
-                if text[k] == "`":
+                if block[k] == "`":
                     m = k
-                    while m < n and text[m] == "`":
+                    while m < n and block[m] == "`":
                         m += 1
                     if m - k == tick_len:
                         out.append(" ")
@@ -233,12 +261,25 @@ def _strip_markdown_inline_code(text: str) -> str:
                 else:
                     k += 1
             if not closed:
-                out.append(text[i:j])
+                out.append(block[i:j])
                 i = j
         else:
-            out.append(text[i])
+            out.append(block[i])
             i += 1
     return "".join(out)
+
+
+def _strip_markdown_inline_code(text: str) -> str:
+    """Remove CommonMark inline code spans per blank-line-separated block.
+
+    Isolating blocks prevents an unmatched backtick in one paragraph from
+    pairing with a backtick in a later paragraph and masking code between them.
+    """
+    parts = BLANK_LINE_SPLIT_RE.split(text)
+    return "".join(
+        part if idx % 2 == 1 else _strip_inline_code_in_block(part)
+        for idx, part in enumerate(parts)
+    )
 
 
 def _md_has_raw_exercise_scaffold(text: str) -> bool:
@@ -247,27 +288,11 @@ def _md_has_raw_exercise_scaffold(text: str) -> bool:
     if "TAREFA DO ALUNO" not in plain:
         return False
 
-    # (a) Raw Python `var = None` assignment in the cell, or `= None` on the
-    # same line as `TAREFA DO ALUNO` (e.g. `ACF.= None # TAREFA DO ALUNO`).
-    if MD_RAW_NONE_ASSIGN_RE.search(plain):
-        return True
-    for line in plain.splitlines():
-        if "TAREFA DO ALUNO" in line and MD_NONE_ASSIGN_RE.search(line):
-            return True
-
-    # (b) Single-`#` `# TAREFA DO ALUNO` line backed by Python-scaffold signals:
-    # colon comment (`# TAREFA DO ALUNO:`), another single-`#` comment line, or
-    # a raw Python assignment line — avoids false positives on a bare H1 heading
-    # `# TAREFA DO ALUNO` followed only by prose.
-    if MD_RAW_TAREFA_COMMENT_RE.search(plain):
-        if MD_RAW_TAREFA_COLON_RE.search(plain):
-            return True
-        if len(MD_SINGLE_HASH_LINE_RE.findall(plain)) >= 2:
-            return True
-        if MD_RAW_ASSIGN_RE.search(plain):
-            return True
-
-    return False
+    return bool(
+        MD_RAW_ASSIGN_RE.search(plain)
+        or MD_TRAILING_NONE_ASSIGN_RE.search(plain)
+        or MD_RAW_PY_STMT_RE.search(plain)
+    )
 
 
 def _first_line_has_glued_lang(first_line: str) -> bool:

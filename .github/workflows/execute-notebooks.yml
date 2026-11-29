@@ -6,6 +6,7 @@ on:
       - "notebooks/**/*.ipynb"
       - "requirements*.txt"
       - "tools/run_notebooks.py"
+      - "tests/**"
       - ".github/workflows/execute-notebooks.yml"
   workflow_dispatch:
     inputs:
@@ -127,7 +128,13 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu \
             'torch>=2.2,<3' 'torchvision>=0.17,<1'
 
-      - name: Register Jupyter kernel and execute notebooks
+      - name: Register Jupyter kernel
+        run: python -m ipykernel install --user --name python3
+
+      - name: Run unit tests (including nbclient execution tests)
+        run: python -m unittest discover -s tests -v
+
+      - name: Execute notebooks
         shell: bash
         env:
           TARGET_MODE: ${{ steps.targets.outputs.mode }}
@@ -135,7 +142,6 @@ jobs:
           TIMEOUT: ${{ inputs.timeout || '300' }}
         run: |
           set -euo pipefail
-          python -m ipykernel install --user --name python3
 
           if [[ "${TARGET_MODE}" == "files" ]]; then
             mapfile -d '' NOTEBOOKS < "${RUNNER_TEMP}/target_notebooks.nul"

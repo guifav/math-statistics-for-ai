@@ -81,6 +81,7 @@ Para uma checagem rapida sem instalar o stack cientifico completo:
 
 ```bash
 python3 tools/validate_notebooks.py
+python3 -m unittest discover -s tests -v
 ```
 
 ## Catalogo dos Notebooks
@@ -203,7 +204,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 ## Desenvolvimento e Qualidade
 
 - `requirements-base.txt` define o stack cientifico comum (50/54 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 54 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
-- `.github/workflows/validate.yml` executa a validacao leve em push e pull request.
+- `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.
 
@@ -211,6 +212,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 Contribuicoes sao bem-vindas por pull request. Antes de contribuir, leia
 [`CONTRIBUTING.md`](CONTRIBUTING.md), rode `python3 tools/validate_notebooks.py`
+e `python3 -m unittest discover -s tests -v`,
 e re-execute os notebooks afetados para manter os outputs versionados consistentes.
 
 Para problemas de seguranca, consulte [`SECURITY.md`](SECURITY.md). Para regras

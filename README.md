@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 54
-- **Celulas:** 2596 (1672 markdown, 924 codigo)
+- **Celulas:** 2594 (1672 markdown, 922 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -35,11 +35,45 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 
 ## Como Usar
 
+Use **Python 3.11 ou 3.12** (versoes suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
+
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt (para CPU) ou requirements-gpu.txt (para GPU CUDA 12.1)
+python -m pip install --upgrade pip
+```
+
+Escolha o perfil de instalacao:
+
+- Ambiente completo (padrao PyPI, todos os 54 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+- Ambiente leve (50/54 notebooks, sem PyTorch):
+
+```bash
+python -m pip install -r requirements-base.txt
+```
+
+- Ambiente completo CPU-only no Linux (todos os 54 notebooks, sem bibliotecas NVIDIA):
+
+```bash
+python -m pip install -r requirements-base.txt
+python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
+```
+
+- Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
+
+```bash
+python -m pip install -r requirements-base.txt
+python -m pip install -r requirements-gpu.txt
+```
+
+Depois, abra o Jupyter Lab:
+
+```bash
 jupyter lab notebooks
 ```
 
@@ -87,13 +121,13 @@ python3 tools/validate_notebooks.py
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
+| [`3_0_tutorial_from_scratch.ipynb`](notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb) | 51 | Fluxo completo de classificacao, da preparacao dos dados a avaliacao de modelos. |
 | [`3_1_classificacao_completa.ipynb`](notebooks/03-machine-learning/3_1_classificacao_completa.ipynb) | 51 | Regressao logistica, arvores, Random Forest, metricas, ROC, PR curve e validacao. |
 | [`3_2_regressao_modelos.ipynb`](notebooks/03-machine-learning/3_2_regressao_modelos.ipynb) | 46 | Regressao linear, regularizacao, arvores, boosting, metricas e diagnostico de modelos. |
 | [`3_3_arvores_ensemble.ipynb`](notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb) | 41 | Decision trees, bagging, Random Forest, AdaBoost, Gradient Boosting e trade-offs. |
 | [`3_4_svm_kernel.ipynb`](notebooks/03-machine-learning/3_4_svm_kernel.ipynb) | 40 | Margens, vetores de suporte, kernels, gamma, C e classificacao nao-linear. |
 | [`3_5_clustering.ipynb`](notebooks/03-machine-learning/3_5_clustering.ipynb) | 38 | K-Means, DBSCAN, clustering hierarquico, GMM e avaliacao de clusters. |
 | [`3_6_reducao_dimensionalidade.ipynb`](notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb) | 38 | Maldicao da dimensionalidade, PCA, t-SNE, UMAP, interpretacao e visualizacao. |
-| [`3_0_tutorial_from_scratch.ipynb`](notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb) | 51 | Fluxo completo de classificacao, da preparacao dos dados a avaliacao de modelos. |
 
 ### 04 - Deep Learning
 
@@ -168,7 +202,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements.txt (para CPU) ou requirements-gpu.txt (para GPU CUDA 12.1)` contem as bibliotecas usadas nos notebooks e inclui Jupyter.
+- `requirements-base.txt` define o stack cientifico comum (50/54 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 54 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

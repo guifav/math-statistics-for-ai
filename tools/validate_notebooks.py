@@ -615,6 +615,7 @@ def validate_repository() -> list[str]:
         "CONTRIBUTING.md",
         "CODE_OF_CONDUCT.md",
         "SECURITY.md",
+        "requirements-base.txt",
         "requirements.txt",
         "requirements-gpu.txt",
         ".gitignore",

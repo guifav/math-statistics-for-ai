@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (54/58 notebooks, sem PyTorch):
+- Ambiente leve (50/58 notebooks, sem PyTorch):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -207,7 +207,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (54/58 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (50/58 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

@@ -13,7 +13,7 @@ body:
     attributes:
       label: Local afetado
       description: Informe o notebook, arquivo ou secao afetada.
-      placeholder: notebooks/00-matematica/0_1_pre_calculo_funcoes_ml.ipynb
+      placeholder: notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb
     validations:
       required: true
   - type: textarea

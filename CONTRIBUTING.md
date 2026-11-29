@@ -30,19 +30,19 @@ python -m pip install --upgrade pip
 
 Escolha o perfil de instalacao:
 
-- Ambiente completo (padrao PyPI, todos os 54 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
+- Ambiente completo (padrao PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (50/54 notebooks, sem PyTorch):
+- Ambiente leve (54/58 notebooks, sem PyTorch):
 
 ```bash
 python -m pip install -r requirements-base.txt
 ```
 
-- Ambiente completo CPU-only no Linux (todos os 54 notebooks, sem bibliotecas NVIDIA):
+- Ambiente completo CPU-only no Linux (todos os 58 notebooks, sem bibliotecas NVIDIA):
 
 ```bash
 python -m pip install -r requirements-base.txt

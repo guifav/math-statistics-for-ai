@@ -6,8 +6,8 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 
 ## Estado Atual
 
-- **Notebooks:** 54
-- **Celulas:** 2592 (1670 markdown, 922 codigo)
+- **Notebooks:** 58
+- **Celulas:** 2608 (1682 markdown, 926 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -16,12 +16,12 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 
 | Modulo | Pasta | Notebooks | Descricao |
 |---|---:|---:|---|
-| 00 - Matematica | `notebooks/00-matematica` | 8 | Base matematica para algoritmos de ML. |
+| 00 - Matematica | `notebooks/00-matematica` | 9 | Base matematica para algoritmos de ML. |
 | 01 - Estatistica | `notebooks/01-estatistica` | 5 | Estatistica descritiva, inferencial, bayesiana e experimental. |
 | 02 - Data Science | `notebooks/02-data-science` | 4 | Python, EDA, SQL, APIs e bancos de dados. |
 | 03 - Machine Learning | `notebooks/03-machine-learning` | 7 | Modelos classicos supervisionados e nao-supervisionados. |
 | 04 - Deep Learning | `notebooks/04-deep-learning` | 6 | Redes neurais, treinamento, transfer learning e performance. |
-| 05 - Dominios Aplicados | `notebooks/05-dominios-aplicados` | 20 | Modulo agregador para visao computacional, NLP, IA generativa e series temporais. |
+| 05 - Dominios Aplicados | `notebooks/05-dominios-aplicados` | 23 | Modulo agregador para visao computacional, NLP, IA generativa e series temporais. |
 | 06 - MLOps | `notebooks/06-mlops` | 4 | Deploy, tracking, monitoramento, drift e pipelines. |
 
 ### Submodulos do Modulo 05
@@ -29,9 +29,9 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 | Submodulo | Pasta | Notebooks | Descricao |
 |---|---:|---:|---|
 | 05A - Computer Vision | `notebooks/05-dominios-aplicados/05A-computer-vision` | 5 | CNNs, classificacao, deteccao, segmentacao e ViTs. |
-| 05B - NLP | `notebooks/05-dominios-aplicados/05B-nlp` | 6 | NLP classico, embeddings, RNNs, Transformers, LLMs e RAG. |
-| 05C - Generative AI | `notebooks/05-dominios-aplicados/05C-generative-ai` | 5 | GANs, VAEs, diffusion, fine-tuning e IA multimodal. |
-| 05D - Series Temporais | `notebooks/05-dominios-aplicados/05D-series-temporais` | 4 | Fundamentos, ARIMA/Prophet, ML e deep learning temporal. |
+| 05B - NLP | `notebooks/05-dominios-aplicados/05B-nlp` | 7 | NLP classico, embeddings, RNNs, Transformers, LLMs e RAG. |
+| 05C - Generative AI | `notebooks/05-dominios-aplicados/05C-generative-ai` | 6 | GANs, VAEs, diffusion, fine-tuning e IA multimodal. |
+| 05D - Series Temporais | `notebooks/05-dominios-aplicados/05D-series-temporais` | 5 | Fundamentos, ARIMA/Prophet, ML e deep learning temporal. |
 
 ## Como Usar
 
@@ -45,19 +45,19 @@ python -m pip install --upgrade pip
 
 Escolha o perfil de instalacao:
 
-- Ambiente completo (padrao PyPI, todos os 54 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
+- Ambiente completo (padrao PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependencias CUDA padrao):
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (50/54 notebooks, sem PyTorch):
+- Ambiente leve (54/58 notebooks, sem PyTorch):
 
 ```bash
 python -m pip install -r requirements-base.txt
 ```
 
-- Ambiente completo CPU-only no Linux (todos os 54 notebooks, sem bibliotecas NVIDIA):
+- Ambiente completo CPU-only no Linux (todos os 58 notebooks, sem bibliotecas NVIDIA):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -90,7 +90,8 @@ python3 -m unittest discover -s tests -v
 
 | Notebook | Celulas | Descricao |
 |---|---:|---|
-| [`0_1_pre_calculo_funcoes_ml.ipynb`](notebooks/00-matematica/0_1_pre_calculo_funcoes_ml.ipynb) | 90 | Revisao de funcoes, algebra basica, exponenciais, logaritmos e ativacoes usadas em ML. |
+| [`0_1_pre_calculo_funcoes_ml_parte1.ipynb`](notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb) | 47 | Revisao de algebra basica, conceitos de funcoes, funcoes lineares, polinomiais, exponenciais, softmax e learning rate decay. |
+| [`0_1_pre_calculo_funcoes_ml_parte2.ipynb`](notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte2.ipynb) | 47 | Funcoes logaritmicas, cross-entropy, entropia, sigmoid, funcoes de ativacao em redes neurais e exercicios praticos. |
 | [`0_2_algebra_linear_vetores.ipynb`](notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb) | 50 | Vetores, produto interno, normas, distancias, similaridade e projecoes aplicadas a ML. |
 | [`0_3_algebra_linear_matrizes.ipynb`](notebooks/00-matematica/0_3_algebra_linear_matrizes.ipynb) | 78 | Matrizes, transformacoes lineares, sistemas, autovalores, PCA, SVD e recomendacao. |
 | [`0_4_calculo_derivadas.ipynb`](notebooks/00-matematica/0_4_calculo_derivadas.ipynb) | 69 | Limites, derivadas, gradientes, Jacobiano, Hessiano, gradient descent e backpropagation. |
@@ -162,7 +163,8 @@ python3 -m unittest discover -s tests -v
 | [`5B_3_rnn_lstm_nlp.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_3_rnn_lstm_nlp.ipynb) | 38 | Sequencias, RNN, LSTM, GRU, vanishing gradients e tarefas NLP sequenciais. |
 | [`5B_4_transformers_bert.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_4_transformers_bert.ipynb) | 36 | Self-attention, multi-head attention, positional encoding, BERT e fine-tuning. |
 | [`5B_5_large_language_models.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb) | 48 | Scaling laws, prompting, zero-shot, few-shot, alinhamento e capacidades emergentes. |
-| [`5B_6_rag_aplicacoes_llm.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm.ipynb) | 83 | Chunking, embeddings, busca vetorial, retrieval, geracao aumentada e avaliacao. |
+| [`5B_6_rag_aplicacoes_llm_parte1.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte1.ipynb) | 40 | Fundamentos de RAG, document chunking, embeddings para retrieval, vector databases e pipelines RAG completos. |
+| [`5B_6_rag_aplicacoes_llm_parte2.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte2.ipynb) | 47 | Tecnicas avancadas de RAG, agents e tool use, metricas de avaliacao, aplicacoes praticas e exercicios. |
 
 #### 05C - Generative AI
 
@@ -170,7 +172,8 @@ python3 -m unittest discover -s tests -v
 |---|---:|---|
 | [`5C_1_gans.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_1_gans.ipynb) | 26 | Gerador, discriminador, treinamento adversarial, instabilidade e aplicacoes generativas. |
 | [`5C_2_vaes.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_2_vaes.ipynb) | 52 | Encoder, decoder, espaco latente, ELBO, KL divergence, beta-VAE e interpolacao. |
-| [`5C_3_diffusion_models.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models.ipynb) | 94 | Forward process, denoising, scheduler, sampling e fundamentos de diffusion models. |
+| [`5C_3_diffusion_models_parte1.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte1.ipynb) | 47 | Processo forward e reverse, noise schedules, DDPM, U-Net, DDIM, Classifier-Free Guidance, Latent Diffusion e comparativo com GANs e VAEs. |
+| [`5C_3_diffusion_models_parte2.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte2.ipynb) | 51 | Exercicios praticos de diffusion models, erros comuns, conexoes com o curriculo, resumo hierarquico e solucoes. |
 | [`5C_4_finetuning_generativo.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb) | 29 | Transfer learning, LoRA, adapters, datasets, avaliacao e riscos de overfitting. |
 | [`5C_5_multimodal_ai.ipynb`](notebooks/05-dominios-aplicados/05C-generative-ai/5C_5_multimodal_ai.ipynb) | 81 | Representacoes multimodais, texto-imagem, audio, video, alinhamento e avaliacao. |
 
@@ -180,7 +183,8 @@ python3 -m unittest discover -s tests -v
 |---|---:|---|
 | [`5D_1_series_temporais_fundamentos.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_1_series_temporais_fundamentos.ipynb) | 55 | Componentes temporais, estacionariedade, ACF, PACF, diferenciacao e suavizacao. |
 | [`5D_2_arima_prophet.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb) | 42 | ARIMA, SARIMA, Prophet, decomposicao, sazonalidade e validacao temporal. |
-| [`5D_3_ml_series_temporais.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais.ipynb) | 85 | Lag features, rolling windows, validacao temporal, regressao e ensembles temporais. |
+| [`5D_3_ml_series_temporais_parte1.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte1.ipynb) | 41 | Feature engineering temporal, lag features, rolling windows, sliding window, modelos de regressao, validacao walk-forward e erros comuns. |
+| [`5D_3_ml_series_temporais_parte2.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte2.ipynb) | 48 | Resumo, checklist de boas praticas, conexoes com o curriculo e praticas avancadas de lags, rolling features e walk-forward com Scikit-Learn. |
 | [`5D_4_dl_series_temporais.ipynb`](notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb) | 81 | RNN, LSTM, GRU, TCN, Transformers e previsao sequencial multi-step. |
 
 ### 06 - MLOps
@@ -203,7 +207,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (50/54 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 54 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (54/58 notebooks, com Jupyter e sem PyTorch); `requirements.txt` adiciona `torch` e `torchvision` via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

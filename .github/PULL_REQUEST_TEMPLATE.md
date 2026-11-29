@@ -17,7 +17,8 @@ Explique o problema, melhoria ou objetivo educacional.
 ## Checklist
 
 - [ ] Rodei `python3 tools/validate_notebooks.py`
-- [ ] Mantive notebooks sem outputs e sem `execution_count`
+- [ ] Re-executei os notebooks afetados de ponta a ponta (outputs e `execution_count` sequenciais preservados, sem outputs de erro)
+- [ ] Mantive celulas `exercise` (sem `solution`) sem outputs e sem `execution_count`
 - [ ] Usei `TAREFA DO ALUNO` para enunciados de exercicio
 - [ ] Marquei celulas de pratica com `exercise`, quando aplicavel
 - [ ] Marquei solucoes de referencia com `solution`, quando aplicavel

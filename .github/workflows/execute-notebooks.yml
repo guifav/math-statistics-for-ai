@@ -64,8 +64,8 @@ jobs:
           set -euo pipefail
           TARGET_FILE="${RUNNER_TEMP}/target_notebooks.nul"
           : > "${TARGET_FILE}"
-          TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5A_3_deteccao_objetos|5A_4_segmentacao|5A_5_vision_transformers|5C_1_gans|5C_2_vaes|5C_3_diffusion_models_parte1|5C_3_diffusion_models_parte2|5C_4_finetuning_generativo|5C_5_multimodal_ai|5D_4_dl_series_temporais)\.ipynb$'
-          HF_REGEX='(^|/)(5C_4_finetuning_generativo)\.ipynb$'
+          TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5A_3_deteccao_objetos|5A_4_segmentacao|5A_5_vision_transformers|5B_2_word_embeddings|5B_3_rnn_lstm_nlp|5B_4_transformers_bert|5B_5_large_language_models|5B_6_rag_aplicacoes_llm_parte1|5B_6_rag_aplicacoes_llm_parte2|5C_1_gans|5C_2_vaes|5C_3_diffusion_models_parte1|5C_3_diffusion_models_parte2|5C_4_finetuning_generativo|5C_5_multimodal_ai|5D_4_dl_series_temporais)\.ipynb$'
+          HF_REGEX='(^|/)(5B_4_transformers_bert|5B_5_large_language_models|5C_4_finetuning_generativo)\.ipynb$'
           PROPHET_REGEX='(^|/)(5D_2_arima_prophet)\.ipynb$'
           MLOPS_REGEX='(^|/)notebooks/06-mlops/.*\.ipynb$'
           NEEDS_TORCH="false"
@@ -165,7 +165,7 @@ jobs:
         if: steps.targets.outputs.needs_hf == 'true'
         run: |
           python -m pip install \
-            'transformers>=4.40,<6' 'peft>=0.12,<1'
+            'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1'
 
       - name: Install Prophet (when required)
         if: steps.targets.outputs.needs_prophet == 'true'

@@ -7,7 +7,7 @@ Curriculo educacional em portugues para estudar matematica, estatistica, machine
 ## Estado Atual
 
 - **Notebooks:** 58
-- **Celulas:** 2400 (1509 markdown, 891 codigo)
+- **Celulas:** 2309 (1430 markdown, 879 codigo)
 - **Organizacao:** notebooks separados por modulo em `notebooks/`; o modulo 05 agrupa submodulos 05A, 05B, 05C e 05D.
 - **Validacao:** `python3 tools/validate_notebooks.py` checa JSON, cabecalho padrao, metadados, referencias internas `.ipynb`, sintaxe Python das celulas e vazamento de caminhos temporarios.
 - **Exercicios:** prompts usam `TAREFA DO ALUNO`; celulas de solucao sao marcadas com tag `solution`.
@@ -51,7 +51,7 @@ Escolha o perfil de instalacao:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (37/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
+- Ambiente leve (31/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -62,7 +62,7 @@ python -m pip install -r requirements-base.txt
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -70,7 +70,7 @@ python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.40,<6' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
 ```
 
 Depois, abra o Jupyter Lab:
@@ -161,12 +161,12 @@ python3 -m unittest discover -s tests -v
 | Notebook | Celulas | Descricao |
 |---|---:|---|
 | [`5B_1_nlp_classico.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_1_nlp_classico.ipynb) | 37 | Tokenizacao, normalizacao, bag-of-words, TF-IDF, n-grams e classificacao classica. |
-| [`5B_2_word_embeddings.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_2_word_embeddings.ipynb) | 31 | Word2Vec, GloVe, similaridade semantica, analogias e representacoes distribuidas. |
-| [`5B_3_rnn_lstm_nlp.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_3_rnn_lstm_nlp.ipynb) | 38 | Sequencias, RNN, LSTM, GRU, vanishing gradients e tarefas NLP sequenciais. |
-| [`5B_4_transformers_bert.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_4_transformers_bert.ipynb) | 36 | Self-attention, multi-head attention, positional encoding, BERT e fine-tuning. |
-| [`5B_5_large_language_models.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb) | 48 | Scaling laws, prompting, zero-shot, few-shot, alinhamento e capacidades emergentes. |
-| [`5B_6_rag_aplicacoes_llm_parte1.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte1.ipynb) | 40 | Fundamentos de RAG, document chunking, embeddings para retrieval, vector databases e pipelines RAG completos. |
-| [`5B_6_rag_aplicacoes_llm_parte2.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte2.ipynb) | 47 | Tecnicas avancadas de RAG, agents e tool use, metricas de avaliacao, aplicacoes praticas e exercicios. |
+| [`5B_2_word_embeddings.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_2_word_embeddings.ipynb) | 27 | Word2Vec, GloVe, similaridade semantica, analogias e representacoes distribuidas. |
+| [`5B_3_rnn_lstm_nlp.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_3_rnn_lstm_nlp.ipynb) | 24 | Sequencias, RNN, LSTM, GRU, vanishing gradients e tarefas NLP sequenciais. |
+| [`5B_4_transformers_bert.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_4_transformers_bert.ipynb) | 28 | Self-attention, multi-head attention, positional encoding, BERT e fine-tuning. |
+| [`5B_5_large_language_models.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb) | 26 | Scaling laws, prompting, zero-shot, few-shot, alinhamento e capacidades emergentes. |
+| [`5B_6_rag_aplicacoes_llm_parte1.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte1.ipynb) | 13 | Fundamentos de RAG, document chunking, embeddings para retrieval, vector databases e pipelines RAG completos. |
+| [`5B_6_rag_aplicacoes_llm_parte2.ipynb`](notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte2.ipynb) | 31 | Tecnicas avancadas de RAG, agents e tool use, metricas de avaliacao, aplicacoes praticas e exercicios. |
 
 #### 05C - Generative AI
 
@@ -209,7 +209,7 @@ Os notebooks combinam aula, pratica guiada e solucoes executaveis. Para evitar c
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack cientifico comum (37/58 notebooks, com Jupyter e sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack Generative AI (`transformers`, `peft`), `prophet` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack cientifico comum (31/58 notebooks, com Jupyter e sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack NLP/Generative AI (`transformers`, `tokenizers`, `peft`), `prophet` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrao (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o indice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validacao leve e a suite unitaria (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licenca MIT para o material deste repositorio.

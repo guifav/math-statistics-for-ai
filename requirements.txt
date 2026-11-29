@@ -7,8 +7,9 @@
 torch>=2.2,<3
 torchvision>=0.17,<1
 
-# Stack Generative AI / Fine-Tuning (Modulo 05C: transformers e LoRA/PEFT)
+# Stack NLP / Generative AI / Fine-Tuning (Modulos 05B e 05C: transformers, tokenizers e LoRA/PEFT)
 transformers>=4.40,<6
+tokenizers>=0.19,<1
 peft>=0.12,<1
 
 # Stack Series Temporais avancado (Modulo 05D: Prophet)

@@ -123,6 +123,22 @@ BULLET_GLUED_RE = re.compile(
 GLUED_STMT_PRINT_RE = re.compile(r"[\)\}\]]print\(")
 GLUED_COMMENT_AFTER_WORD_RE = re.compile(r"[a-z]{3,}#\s*[A-Z]")
 
+# Rule 15: residual corruption from an automated legacy-placeholder
+# replacement that turned Portuguese `todo`/`todos`/`metodo` into
+# `TAREFA DO ALUNO` inside normal prose or code strings (e.g.
+# `TAREFA DO ALUNOS`, `METAREFA DO ALUNO`, `MUNDO TAREFA DO ALUNO`,
+# `TAREFA DO ALUNO texto`, `base de TAREFA DO ALUNO ML`).
+TAREFA_GLUED_OR_PLURAL_RE = re.compile(
+    r"[A-Za-zÀ-ÿ]TAREFA DO ALUNO|TAREFA DO ALUNO[sS]\b"
+)
+TAREFA_PROSE_LEAK_RE = re.compile(
+    r"\bMUNDO[ \t]+TAREFA DO ALUNO\b"
+    r"|\bTAREFA DO ALUNO[ \t]+(?:o|a|os|as|texto|mundo|conjunto|modelo|vocabulario|vocabulário|range|ml)\b"
+    r"|\bde[ \t]+TAREFA DO ALUNO[ \t]+[A-Za-zÀ-ÿ]"
+    r"|\bcomplete[ \t]+os?[ \t]+TAREFA DO ALUNO\b",
+    re.IGNORECASE,
+)
+
 
 def _first_line_has_glued_lang(first_line: str) -> bool:
     """Detect `lang` glued to identifier on a fence opener.
@@ -369,6 +385,15 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
         if LEGACY_PLACEHOLDER in text:
             errors.append(
                 f"{path}: cell {cell_index}: use 'TAREFA DO ALUNO' instead of the legacy placeholder"
+            )
+        # Rule 15: detect residual corruption where 'TAREFA DO ALUNO' leaked
+        # into prose or code strings (glued letters, pluralized, or replacing
+        # Portuguese 'todo'/'metodo').
+        tarefa_leak = TAREFA_GLUED_OR_PLURAL_RE.search(text) or TAREFA_PROSE_LEAK_RE.search(text)
+        if tarefa_leak:
+            errors.append(
+                f"{path}: cell {cell_index}: residual 'TAREFA DO ALUNO' text "
+                f"corruption detected ({tarefa_leak.group(0)!r})"
             )
         if TEMP_SESSION_PATH in text or LEGACY_WORKDIR in text:
             errors.append(f"{path}: cell {cell_index}: contains temporary generation path")

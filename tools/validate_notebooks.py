@@ -181,10 +181,12 @@ COMMENT_REMOVED_RE = re.compile(r"\bremoved\b", re.IGNORECASE)
 
 # Rule 21: commented-out plotting or statistical distribution calls in
 # non-exercise code cells (e.g. `# ax.plot(...)`, `# # contour = ax.contour(...)`,
-# `# pdf = stats.norm.pdf(...)`, `# axes[0].fill_between(...)`, `# plt.plot(...)`).
+# `# pdf = stats.norm.pdf(...)`, `# axes[0][1].plot(...)`, `# plt.plot(...)`).
+# Matched against tokenize.COMMENT tokens (each starting with `#`) so multiline
+# string literals do not false-fire.
 COMMENTED_PLOT_OR_STATS_RE = re.compile(
-    r"^\s*#.*(?:"
-    r"\b(?:ax[A-Za-z0-9_]*|axes\[[^\]]+\]|plt)\.(?:plot|contour|fill_between)"
+    r"^#.*(?:"
+    r"\b(?:ax[A-Za-z0-9_]*|axes(?:\[[^\]]+\])+|plt)\.(?:plot|contour|fill_between)"
     r"|\bstats\.[A-Za-z_]\w*\.(?:pdf|cdf|pmf)"
     r")\s*\("
 )
@@ -528,32 +530,86 @@ def _md_looks_like_python(text: str) -> bool:
     return len(hits) >= 2
 
 
-def _find_removed_comment(text: str) -> str | None:
-    """Rule 20(a): detect Python comments containing the word `removed`."""
-    if should_parse_python(text):
+def _prepare_python_source(text: str) -> str | None:
+    """Prepare a code cell for Python tokenize/AST inspection.
+
+    Cell magics (`%%...`) are returned as None because their body may not be
+    Python. Line magics (`%...`, `!...`) are replaced by blank lines (preserving
+    line breaks so 1-based line numbers remain accurate). If `text` already
+    parses as valid Python (e.g. `%` inside a multiline string), it is returned
+    unchanged.
+    """
+    if text.lstrip().startswith("%%"):
+        return None
+    lines = text.splitlines(keepends=True)
+    if not any(line.lstrip().startswith(("%", "!")) for line in lines):
+        return text
+    try:
+        ast.parse(text)
+        return text
+    except SyntaxError:
+        pass
+    cleaned = [
+        ("\n" if line.endswith("\n") else "") if line.lstrip().startswith(("%", "!")) else line
+        for line in lines
+    ]
+    return "".join(cleaned)
+
+
+def _iter_python_comments(text: str) -> list[str]:
+    """Extract real Python comment tokens (starting with `#`) from a code cell.
+
+    Runs `tokenize.generate_tokens` on line-magic-cleaned source so comments
+    inside string literals (including multiline strings) are never flagged.
+    Falls back to comment-only lines when `text` is a cell magic or triggers a
+    tokenization error on broken syntax (which `ast.parse` reports separately).
+    """
+    prepared = _prepare_python_source(text)
+    if prepared is not None:
         try:
-            for tok in tokenize.generate_tokens(io.StringIO(text).readline):
-                if tok.type == tokenize.COMMENT and COMMENT_REMOVED_RE.search(tok.string):
-                    return tok.string.strip()
-            return None
+            return [
+                tok.string.strip()
+                for tok in tokenize.generate_tokens(io.StringIO(prepared).readline)
+                if tok.type == tokenize.COMMENT
+            ]
         except (tokenize.TokenError, IndentationError):
             pass
-    for line in text.splitlines():
-        if line.lstrip().startswith("#") and COMMENT_REMOVED_RE.search(line):
-            return line.strip()
+    return [
+        line.strip()
+        for line in text.splitlines()
+        if line.lstrip().startswith("#")
+    ]
+
+
+def _find_removed_comment(text: str) -> str | None:
+    """Rule 20(a): detect Python comments containing the word `removed`."""
+    for comment in _iter_python_comments(text):
+        if COMMENT_REMOVED_RE.search(comment):
+            return comment
     return None
 
 
 def _is_constant_print_only(tree: ast.Module) -> bool:
     """Rule 20(b): detect code cells whose AST body is only literal-constant print() calls.
 
-    Intentionally does NOT fold ast.BinOp constants or accept f-strings
-    (ast.JoinedStr), keyword arguments, variables, or nested calls, so
-    legitimate diagnostic/summary cells remain allowed.
+    Ignores a leading module docstring (`ast.Expr(ast.Constant(str))`). Requires
+    at least one remaining statement, and every remaining statement must be a
+    `print(...)` call whose positional arguments and named keyword values
+    (`kw.arg is not None`) are all literal `ast.Constant` nodes. Dynamic kwargs
+    (e.g. `file=buf`, `**opts`), `BinOp` constants (`"-" * 40`), f-strings
+    (`ast.JoinedStr`), variables, and nested calls are allowed.
     """
-    if not tree.body:
+    body = list(tree.body)
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        body = body[1:]
+    if not body:
         return False
-    for stmt in tree.body:
+    for stmt in body:
         if not isinstance(stmt, ast.Expr):
             return False
         call = stmt.value
@@ -561,19 +617,327 @@ def _is_constant_print_only(tree: ast.Module) -> bool:
             return False
         if not (isinstance(call.func, ast.Name) and call.func.id == "print"):
             return False
-        if call.keywords:
-            return False
         if not all(isinstance(arg, ast.Constant) for arg in call.args):
             return False
+        for kw in call.keywords:
+            if kw.arg is None or not isinstance(kw.value, ast.Constant):
+                return False
     return True
 
 
 def _find_commented_plot_or_stats(text: str) -> str | None:
-    """Rule 21: detect commented-out plot or scipy.stats calculation lines."""
-    for line in text.splitlines():
-        if COMMENTED_PLOT_OR_STATS_RE.search(line):
-            return line.strip()
+    """Rule 21: detect commented-out plot or scipy.stats calculation tokens."""
+    for comment in _iter_python_comments(text):
+        if COMMENTED_PLOT_OR_STATS_RE.search(comment):
+            return comment
     return None
+
+
+def _extract_bound_names(target: ast.AST) -> set[str]:
+    """Return variable names directly rebound by an assignment/loop target."""
+    if isinstance(target, ast.Name):
+        return {target.id}
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: set[str] = set()
+        for elt in target.elts:
+            names |= _extract_bound_names(elt)
+        return names
+    if isinstance(target, ast.Starred):
+        return _extract_bound_names(target.value)
+    return set()
+
+
+def _extract_pattern_names(pattern: ast.AST) -> set[str]:
+    """Return variable names bound by a match-case pattern."""
+    names: set[str] = set()
+    for node in ast.walk(pattern):
+        name = getattr(node, "name", None)
+        if isinstance(name, str):
+            names.add(name)
+        rest = getattr(node, "rest", None)
+        if isinstance(rest, str):
+            names.add(rest)
+    return names
+
+
+def _collect_function_arg_names(args: ast.arguments) -> set[str]:
+    names = {a.arg for a in args.posonlyargs}
+    names.update(a.arg for a in args.args)
+    names.update(a.arg for a in args.kwonlyargs)
+    if args.vararg:
+        names.add(args.vararg.arg)
+    if args.kwarg:
+        names.add(args.kwarg.arg)
+    return names
+
+
+def _collect_nested_local_bindings(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Return names bound locally in a nested function (params + local assignments).
+
+    In Python, any variable assigned anywhere inside a function body (unless
+    declared `nonlocal` or `global`) shadows an enclosing variable of the same
+    name throughout that nested function's body.
+    """
+    bound = _collect_function_arg_names(fn.args)
+    non_local: set[str] = set()
+
+    def collect_named_exprs(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            return
+        if isinstance(node, ast.NamedExpr):
+            bound.add(node.target.id)
+        for child in ast.iter_child_nodes(node):
+            collect_named_exprs(child)
+
+    def walk_scope(stmts: list[ast.stmt]) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                bound.add(stmt.name)
+                continue
+            if isinstance(stmt, ast.ClassDef):
+                bound.add(stmt.name)
+                continue
+            if isinstance(stmt, (ast.Global, ast.Nonlocal)):
+                non_local.update(stmt.names)
+                continue
+            if isinstance(stmt, ast.Assign):
+                for t in stmt.targets:
+                    bound.update(_extract_bound_names(t))
+                collect_named_exprs(stmt.value)
+            elif isinstance(stmt, ast.AnnAssign):
+                if isinstance(stmt.target, ast.Name):
+                    bound.add(stmt.target.id)
+                if stmt.value is not None:
+                    collect_named_exprs(stmt.value)
+            elif isinstance(stmt, ast.AugAssign):
+                bound.update(_extract_bound_names(stmt.target))
+                collect_named_exprs(stmt.value)
+            elif isinstance(stmt, ast.Delete):
+                for t in stmt.targets:
+                    bound.update(_extract_bound_names(t))
+            elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                collect_named_exprs(stmt.iter)
+                bound.update(_extract_bound_names(stmt.target))
+                walk_scope(stmt.body)
+                walk_scope(stmt.orelse)
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                for item in stmt.items:
+                    collect_named_exprs(item.context_expr)
+                    if item.optional_vars is not None:
+                        bound.update(_extract_bound_names(item.optional_vars))
+                walk_scope(stmt.body)
+            elif isinstance(stmt, ast.If):
+                collect_named_exprs(stmt.test)
+                walk_scope(stmt.body)
+                walk_scope(stmt.orelse)
+            elif isinstance(stmt, ast.While):
+                collect_named_exprs(stmt.test)
+                walk_scope(stmt.body)
+                walk_scope(stmt.orelse)
+            elif isinstance(stmt, ast.Try) or (hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)):
+                walk_scope(stmt.body)
+                for handler in stmt.handlers:
+                    if handler.name:
+                        bound.add(handler.name)
+                    walk_scope(handler.body)
+                walk_scope(stmt.orelse)
+                walk_scope(stmt.finalbody)
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                collect_named_exprs(stmt.subject)
+                for case in stmt.cases:
+                    bound.update(_extract_pattern_names(case.pattern))
+                    if case.guard is not None:
+                        collect_named_exprs(case.guard)
+                    walk_scope(case.body)
+            elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                for alias in stmt.names:
+                    bound.add(alias.asname or alias.name.split(".")[0])
+            else:
+                collect_named_exprs(stmt)
+
+    walk_scope(fn.body)
+    return bound - non_local
+
+
+def _forward_reads_live_param(body: list[ast.stmt], extra_params: set[str]) -> bool:
+    """Return True iff `body` may read any original parameter in `extra_params`.
+
+    Scope- and execution-order-aware analysis:
+    - Rebinding a parameter before reading it (`x = zeros(); return tanh(x)`)
+      removes `x` from `live_params`, while `x = x + 1` or `x += 1` reads `x`
+      before updating it.
+    - Comprehensions evaluate the first generator's `iter` in the outer scope,
+      then shadow generator targets for inner filters/generators/elements.
+    - Nested functions and lambdas shadow their own parameters and local
+      bindings, while still allowing closures that read an outer live parameter.
+    - Branches (`if`/`try`/`match`) receive independent copies of `live_params`
+      and merge via set union so a rebind in one branch does not mask a read in
+      another.
+    """
+    found = False
+
+    def check_target_loads(target: ast.AST, live: set[str]) -> None:
+        if found or not live:
+            return
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for elt in target.elts:
+                check_target_loads(elt, live)
+        elif isinstance(target, ast.Starred):
+            check_target_loads(target.value, live)
+        elif isinstance(target, ast.Attribute):
+            check_expr(target.value, live)
+        elif isinstance(target, ast.Subscript):
+            check_expr(target.value, live)
+            check_expr(target.slice, live)
+
+    def check_expr(expr: ast.AST | None, live: set[str]) -> None:
+        nonlocal found
+        if found or expr is None or not live:
+            return
+        if isinstance(expr, ast.Name):
+            if isinstance(expr.ctx, ast.Load) and expr.id in live:
+                found = True
+            return
+        if isinstance(expr, ast.Lambda):
+            for default in expr.args.defaults:
+                check_expr(default, live)
+            for default in expr.args.kw_defaults:
+                check_expr(default, live)
+            inner_live = live - _collect_function_arg_names(expr.args)
+            check_expr(expr.body, inner_live)
+            return
+        if isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            comp_live = set(live)
+            for gen in expr.generators:
+                check_expr(gen.iter, comp_live)
+                check_target_loads(gen.target, comp_live)
+                comp_live -= _extract_bound_names(gen.target)
+                for if_clause in gen.ifs:
+                    check_expr(if_clause, comp_live)
+            if isinstance(expr, ast.DictComp):
+                check_expr(expr.key, comp_live)
+                check_expr(expr.value, comp_live)
+            else:
+                check_expr(expr.elt, comp_live)
+            return
+        if isinstance(expr, ast.BoolOp):
+            for val in expr.values:
+                check_expr(val, set(live))
+            return
+        if isinstance(expr, ast.IfExp):
+            check_expr(expr.test, live)
+            check_expr(expr.body, set(live))
+            check_expr(expr.orelse, set(live))
+            return
+        if isinstance(expr, ast.NamedExpr):
+            check_expr(expr.value, live)
+            live.discard(expr.target.id)
+            return
+        for child in ast.iter_child_nodes(expr):
+            check_expr(child, live)
+
+    def check_stmts(stmts: list[ast.stmt], live: set[str]) -> set[str]:
+        nonlocal found
+        cur = set(live)
+        for stmt in stmts:
+            if found or not cur:
+                return cur
+            if isinstance(stmt, ast.Assign):
+                check_expr(stmt.value, cur)
+                for target in stmt.targets:
+                    check_target_loads(target, cur)
+                    cur -= _extract_bound_names(target)
+            elif isinstance(stmt, ast.AnnAssign):
+                if stmt.value is not None:
+                    check_expr(stmt.value, cur)
+                    check_target_loads(stmt.target, cur)
+                    cur -= _extract_bound_names(stmt.target)
+            elif isinstance(stmt, ast.AugAssign):
+                if isinstance(stmt.target, ast.Name):
+                    if stmt.target.id in cur:
+                        found = True
+                else:
+                    check_target_loads(stmt.target, cur)
+                check_expr(stmt.value, cur)
+            elif isinstance(stmt, ast.Delete):
+                for target in stmt.targets:
+                    check_target_loads(target, cur)
+                    cur -= _extract_bound_names(target)
+            elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in stmt.decorator_list:
+                    check_expr(dec, cur)
+                for default in stmt.args.defaults:
+                    check_expr(default, cur)
+                for default in stmt.args.kw_defaults:
+                    check_expr(default, cur)
+                shadowed = _collect_nested_local_bindings(stmt)
+                check_stmts(stmt.body, cur - shadowed)
+                cur.discard(stmt.name)
+            elif isinstance(stmt, ast.ClassDef):
+                for dec in stmt.decorator_list:
+                    check_expr(dec, cur)
+                for base in stmt.bases:
+                    check_expr(base, cur)
+                for kw in stmt.keywords:
+                    check_expr(kw.value, cur)
+                check_stmts(stmt.body, set(cur))
+                cur.discard(stmt.name)
+            elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                for alias in stmt.names:
+                    cur.discard(alias.asname or alias.name.split(".")[0])
+            elif isinstance(stmt, ast.If):
+                check_expr(stmt.test, cur)
+                then_live = check_stmts(stmt.body, set(cur))
+                else_live = check_stmts(stmt.orelse, set(cur))
+                cur = then_live | else_live
+            elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                check_expr(stmt.iter, cur)
+                body_live = set(cur)
+                check_target_loads(stmt.target, body_live)
+                body_live -= _extract_bound_names(stmt.target)
+                after_body = check_stmts(stmt.body, body_live)
+                after_else = check_stmts(stmt.orelse, set(cur) | after_body)
+                cur = set(cur) | after_body | after_else
+            elif isinstance(stmt, ast.While):
+                check_expr(stmt.test, cur)
+                after_body = check_stmts(stmt.body, set(cur))
+                after_else = check_stmts(stmt.orelse, set(cur) | after_body)
+                cur = set(cur) | after_body | after_else
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                for item in stmt.items:
+                    check_expr(item.context_expr, cur)
+                    if item.optional_vars is not None:
+                        check_target_loads(item.optional_vars, cur)
+                        cur -= _extract_bound_names(item.optional_vars)
+                cur = check_stmts(stmt.body, cur)
+            elif isinstance(stmt, ast.Try) or (hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)):
+                after_body = check_stmts(stmt.body, set(cur))
+                outs = [after_body]
+                for handler in stmt.handlers:
+                    h_live = set(cur) | after_body
+                    check_expr(handler.type, h_live)
+                    if handler.name:
+                        h_live.discard(handler.name)
+                    outs.append(check_stmts(handler.body, h_live))
+                if stmt.orelse:
+                    outs.append(check_stmts(stmt.orelse, set(after_body)))
+                merged = set().union(*outs)
+                cur = check_stmts(stmt.finalbody, merged) if stmt.finalbody else merged
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                check_expr(stmt.subject, cur)
+                case_outs: list[set[str]] = [set(cur)]
+                for case in stmt.cases:
+                    c_live = set(cur) - _extract_pattern_names(case.pattern)
+                    check_expr(case.guard, c_live)
+                    case_outs.append(check_stmts(case.body, c_live))
+                cur = set().union(*case_outs)
+            else:
+                for child in ast.iter_child_nodes(stmt):
+                    check_expr(child, cur)
+        return cur
+
+    check_stmts(body, set(extra_params))
+    return found
 
 
 def _find_invalid_forward_methods(tree: ast.Module) -> list[str]:
@@ -629,13 +993,7 @@ def _find_invalid_forward_methods(tree: ast.Module) -> list[str]:
             )
             continue
 
-        used_names = {
-            sub.id
-            for stmt in body
-            for sub in ast.walk(stmt)
-            if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load)
-        }
-        if not (used_names & set(extra_params)):
+        if not _forward_reads_live_param(body, set(extra_params)):
             issues.append(
                 f"line {node.lineno}: forward() does not reference input parameters "
                 f"({', '.join(extra_params)})"
@@ -953,16 +1311,23 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                     f"plot or statistical calculation (`{commented_call[:60]}`)"
                 )
 
-        if not should_parse_python(text):
-            continue
         tree: ast.Module | None = None
-        try:
-            tree = ast.parse(text)
-        except SyntaxError as exc:
-            errors.append(
-                f"{path}: cell {cell_index}: Python syntax error at line "
-                f"{exc.lineno}: {exc.msg}"
-            )
+        if should_parse_python(text):
+            try:
+                tree = ast.parse(text)
+            except SyntaxError as exc:
+                errors.append(
+                    f"{path}: cell {cell_index}: Python syntax error at line "
+                    f"{exc.lineno}: {exc.msg}"
+                )
+        else:
+            prepared = _prepare_python_source(text)
+            if prepared is not None:
+                try:
+                    tree = ast.parse(prepared)
+                except SyntaxError:
+                    tree = None
+
         if tree is not None and "exercise" not in cell_tags:
             # Rule 20(b): code cell whose AST body is only literal-constant print() calls.
             if _is_constant_print_only(tree):

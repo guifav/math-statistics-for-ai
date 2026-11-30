@@ -781,6 +781,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "# Removed: scipy.integrate\nx = 1",
             "x = 1  # scipy.stats removed",
             "%matplotlib inline\n# scipy removed",
+            "%matplotlib inline\nx = 1  # removed",
         ]
         for snippet in bad_snippets:
             with self.subTest(bad=snippet):
@@ -821,6 +822,10 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         bad_snippets = [
             'print("MLE: Parameter estimation")',
             'print("Linha 1")\nprint("Linha 2", 42)',
+            '"""Cabecalho"""\nprint("placeholder")',
+            'print("Cabecalho", end="\\n")',
+            'print("Cabecalho", flush=True)',
+            '%matplotlib inline\nprint("placeholder")',
         ]
         for snippet in bad_snippets:
             with self.subTest(bad=snippet):
@@ -834,12 +839,14 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 )
 
         # Legitimate dynamic prints (like 1_1 [31], 3_0 [40]), BinOp constants,
-        # keyword args, and comment-only empty-AST cells must pass.
+        # dynamic kwargs / **opts, docstring-only, and comment-only cells must pass.
         allowed_snippets = [
             'print(f"Linhas: {len([1, 2])}")',
             'print("Resumo:")\nprint(tips.describe())',
             'print("-" * 40)',
-            'print("Cabecalho", end="\\n")',
+            'print("Cabecalho", file=buf)',
+            'print("Cabecalho", **opts)',
+            '"""Apenas docstring."""',
             "# Apenas um marcador curto de secao",
         ]
         for snippet in allowed_snippets:
@@ -860,10 +867,12 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "x = [1, 2]\n#     ax.fill_between(x, 0, 1)",
             "x = [1, 2]\n# axes[0].plot(x, x)",
             "x = [1, 2]\n# axes[0, 1].contour(X, Y, Z)",
+            "x = [1, 2]\n# axes[0][1].plot(x, x)",
             "x = [1, 2]\n# plt.fill_between(x, 0, 1)",
             "x = [1, 2]\n# pdf = stats.norm.pdf(x, 0, 1)",
             "x = [1, 2]\n# pmf = stats.binom.pmf(x, 10, 0.5)",
             "x = [1, 2]\n# print(f'P = {stats.norm.cdf(1.0, 0, 1):.4f}')",
+            "%matplotlib inline\n# ax.plot(x, x)",
         ]
         for snippet in bad_snippets:
             with self.subTest(bad=snippet):
@@ -876,20 +885,17 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                     f"Expected Rule 21 error for {snippet!r}, got {errors}",
                 )
 
-        # Live calls and normal prose comments pass
-        nb_ok = _base_notebook(
-            cells=[
-                _header_cell(),
-                _code_cell(
-                    "# Curva teorica da normal\n"
-                    "pdf = stats.norm.pdf(x, 0, 1)\n"
-                    "ax.plot(x, pdf)",
-                    cell_id="c1",
-                    execution_count=1,
-                ),
-            ]
-        )
-        self.assertEqual(self._validate(nb_ok), [])
+        # Live calls, normal prose comments, and multiline string literals pass
+        allowed_snippets = [
+            "# Curva teorica da normal\npdf = stats.norm.pdf(x, 0, 1)\nax.plot(x, pdf)",
+            'example = """\n# ax.plot(x, y)\n# pdf = stats.norm.pdf(x, 0, 1)\n"""\nprint(example)',
+        ]
+        for snippet in allowed_snippets:
+            with self.subTest(allowed=snippet[:40]):
+                nb = _base_notebook(
+                    cells=[_header_cell(), _code_cell(snippet, cell_id="c1", execution_count=1)]
+                )
+                self.assertEqual(self._validate(nb), [])
 
         # Exercise cells are exempt from Rule 21
         nb_ex = _base_notebook(
@@ -926,6 +932,14 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 "        return x",
                 "identity forward()",
             ),
+            # Preceded by line-magic %matplotlib inline
+            (
+                "%matplotlib inline\n"
+                "class MagicLayer:\n"
+                "    def forward(self, x):\n"
+                "        return x",
+                "identity forward()",
+            ),
             # Identity with leading docstring
             (
                 "class IdentityWithDoc:\n"
@@ -955,9 +969,62 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 "        return x",
                 "identity forward()",
             ),
+            # Overwrite before reading input parameter
+            (
+                "class OverwriteLayer:\n"
+                "    def forward(self, x):\n"
+                "        x = np.zeros(1)\n"
+                "        return np.tanh(x)",
+                "does not reference input parameters",
+            ),
+            # Overwrite in both if/else branches before reading
+            (
+                "class BranchOverwriteLayer:\n"
+                "    def forward(self, x):\n"
+                "        if self.flag:\n"
+                "            x = np.zeros(1)\n"
+                "        else:\n"
+                "            x = np.ones(1)\n"
+                "        return np.tanh(x)",
+                "does not reference input parameters",
+            ),
+            # Comprehension shadowing parameter name
+            (
+                "class CompShadowLayer:\n"
+                "    def forward(self, x):\n"
+                "        return [x for x in range(3)]",
+                "does not reference input parameters",
+            ),
+            # Nested function shadowing via parameter
+            (
+                "class NestedParamShadowLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h(x):\n"
+                "            return x\n"
+                "        return h(1)",
+                "does not reference input parameters",
+            ),
+            # Nested function shadowing via local assignment
+            (
+                "class NestedLocalShadowLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h():\n"
+                "            x = 1\n"
+                "            return x\n"
+                "        return h()",
+                "does not reference input parameters",
+            ),
+            # Lambda shadowing parameter name
+            (
+                "class LambdaShadowLayer:\n"
+                "    def forward(self, x):\n"
+                "        f = lambda x: x\n"
+                "        return f(1)",
+                "does not reference input parameters",
+            ),
         ]
         for snippet, expected_fragment in bad_forwards:
-            with self.subTest(expected=expected_fragment):
+            with self.subTest(expected=expected_fragment, snippet=snippet[:45]):
                 nb = _base_notebook(
                     cells=[_header_cell(), _code_cell(snippet, cell_id="c1", execution_count=1)]
                 )
@@ -967,12 +1034,46 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                     f"Expected Rule 22 ({expected_fragment}) for {snippet!r}, got {errors}",
                 )
 
-        # Valid forward methods (uses parameter, kwonly/vararg, no extra params, standalone function)
+        # Valid forward methods (uses parameter, rebinds after reading, closure,
+        # comprehension over x, partial branch overwrite, kwonly, no extra params)
         allowed_forwards = [
             (
                 "class LinearLayer:\n"
                 "    def forward(self, x):\n"
                 "        return x @ self.W + self.b"
+            ),
+            (
+                "class RebindAfterReadLayer:\n"
+                "    def forward(self, x):\n"
+                "        x = x + 1\n"
+                "        return x"
+            ),
+            (
+                "class AugAssignLayer:\n"
+                "    def forward(self, x):\n"
+                "        x += 1\n"
+                "        return x"
+            ),
+            (
+                "class ClosureLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h():\n"
+                "            return self.net(x)\n"
+                "        return h()"
+            ),
+            (
+                "class CompReadLayer:\n"
+                "    def forward(self, x):\n"
+                "        return [v * 2 for v in x]"
+            ),
+            (
+                "class BranchReadLayer:\n"
+                "    def forward(self, x):\n"
+                "        if self.reset:\n"
+                "            x = np.zeros(1)\n"
+                "        else:\n"
+                "            return self.net(x)\n"
+                "        return np.tanh(x)"
             ),
             (
                 "class MaskedLayer:\n"
@@ -990,7 +1091,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             ),
         ]
         for snippet in allowed_forwards:
-            with self.subTest(allowed=snippet[:40]):
+            with self.subTest(allowed=snippet[:45]):
                 nb = _base_notebook(
                     cells=[_header_cell(), _code_cell(snippet, cell_id="c1", execution_count=1)]
                 )

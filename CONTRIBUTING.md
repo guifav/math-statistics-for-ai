@@ -20,6 +20,13 @@ módulo afetado e como ele se encaixa no currículo.
 
 ## Ambiente local
 
+Clone o repositório com `--depth 1` (evita baixar os cerca de 146 MB do histórico completo) e entre na pasta:
+
+```bash
+git clone --depth 1 https://github.com/guifav/math-statistics-for-ai.git
+cd math-statistics-for-ai
+```
+
 Use **Python 3.11 ou 3.12** (versões suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
 ```bash
@@ -141,7 +148,9 @@ ou rodar pelo Jupyter normalmente.
 ## Padrão de exercícios
 
 - Enunciados de prática devem usar a expressão `TAREFA DO ALUNO`.
-- Células de prática devem receber exclusivamente a tag `exercise` (sem outputs nem `execution_count`).
+- Todo scaffold `exercise` deve executar sem lançar exceção (usando valores neutros seguros e `print` orientando o que implementar), garantindo que o "Run All" no Jupyter ou Google Colab chegue ao fim sem interrupções.
+- Sob `--strict`, `tools/run_notebooks.py` falha (código de saída 1) caso qualquer célula `exercise` lance exceção.
+- Células de prática devem receber exclusivamente a tag `exercise` e permanecem gravadas sem outputs nem `execution_count` (Regras 6(b) e 14 do validador; o runner limpa esses campos automaticamente ao gravar).
 - Células com implementação de referência devem receber exclusivamente a tag `solution` (nunca combinada com `exercise` na mesma célula e sem `TAREFA DO ALUNO`).
 - Cada grupo de células `exercise` deve ter uma solução adjacente em até 3 células depois.
 

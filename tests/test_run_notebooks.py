@@ -197,13 +197,14 @@ class RunNotebooksCLITestCase(unittest.TestCase):
         fake_nb = SimpleNamespace(cells=[md_cell, scaffold_cell, normal_err_cell])
         n_cells, n_errors, scaffold_errors, first_error, first_error_cell = rn._collect_cell_errors(fake_nb)
         self.assertEqual(n_cells, 2)
-        self.assertEqual(n_errors, 1)
+        self.assertEqual(n_errors, 2)
         self.assertEqual(scaffold_errors, 1)
-        self.assertEqual(first_error, "ValueError: bad value")
-        self.assertEqual(first_error_cell, 3)
+        self.assertEqual(first_error, "NotImplementedError: fill")
+        self.assertEqual(first_error_cell, 2)
 
-        self.assertFalse(rn._record_is_failure({"status": "ok", "n_errors": 0}))
+        self.assertFalse(rn._record_is_failure({"status": "ok", "n_errors": 0, "scaffold_errors": 0}))
         self.assertTrue(rn._record_is_failure({"status": "ok", "n_errors": 1}))
+        self.assertTrue(rn._record_is_failure({"status": "ok", "n_errors": 0, "scaffold_errors": 1}))
         self.assertTrue(rn._record_is_failure({"status": "cell_error", "n_errors": 1}))
 
     def test_missing_execution_deps_preserves_report_and_returns_2(self) -> None:
@@ -340,34 +341,66 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
         self.assertGreaterEqual(rec["n_errors"], 1)
         self.assertIn("ZeroDivisionError", rec["first_error"] or "")
 
-    def test_scaffold_error_tolerated_in_strict_mode_and_cleaned_on_write(self) -> None:
-        nb = self._write_nb(
-            "scaffold.ipynb",
+    def test_scaffold_error_fails_in_strict_mode_and_clean_scaffold_clears_outputs(self) -> None:
+        # (a) Scaffold exercise com excecao deve falhar sob --strict (exit code 1)
+        failing_nb = self._write_nb(
+            "scaffold_failing.ipynb",
             [
-                _md("# Exercicio", "m1"),
+                _md("# Exercicio com excecao", "m1"),
                 _code("raise NotImplementedError('TAREFA DO ALUNO')", "ex1", tags=["exercise"]),
                 _code("resultado = 42\nprint(resultado)", "sol1", tags=["solution"]),
             ],
         )
-        report = self.tmpdir / "report_scaffold.jsonl"
+        original_failing = failing_nb.read_bytes()
+        report_fail = self.tmpdir / "report_scaffold_fail.jsonl"
 
-        proc = self._run_cli(
+        proc_fail = self._run_cli(
             "--single",
-            str(nb),
+            str(failing_nb),
+            "--strict",
+            "--no-write",
+            "--report",
+            str(report_fail),
+        )
+        self.assertEqual(proc_fail.returncode, 1, msg=f"stdout={proc_fail.stdout}\nstderr={proc_fail.stderr}")
+        self.assertEqual(failing_nb.read_bytes(), original_failing)
+
+        rec_fail = json.loads(report_fail.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec_fail["status"], "cell_error")
+        self.assertEqual(rec_fail["first_error_cell"], 2)
+        self.assertGreaterEqual(rec_fail["n_errors"], 1)
+        self.assertEqual(rec_fail["scaffold_cells"], 1)
+        self.assertGreaterEqual(rec_fail["scaffold_errors"], 1)
+        self.assertIn("NotImplementedError", rec_fail["first_error"] or "")
+
+        # (b) Scaffold exercise sem excecao passa sob --strict e tem outputs limpos na gravacao
+        clean_nb = self._write_nb(
+            "scaffold_clean.ipynb",
+            [
+                _md("# Exercicio limpo", "m1"),
+                _code("valor = None\nprint('TAREFA DO ALUNO: calcule valor')", "ex1", tags=["exercise"]),
+                _code("resultado = 42\nprint(resultado)", "sol1", tags=["solution"]),
+            ],
+        )
+        report_clean = self.tmpdir / "report_scaffold_clean.jsonl"
+
+        proc_clean = self._run_cli(
+            "--single",
+            str(clean_nb),
             "--strict",
             "--report",
-            str(report),
+            str(report_clean),
         )
-        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(proc_clean.returncode, 0, msg=f"stdout={proc_clean.stdout}\nstderr={proc_clean.stderr}")
 
-        rec = json.loads(report.read_text(encoding="utf-8").strip())
-        self.assertEqual(rec["status"], "ok")
-        self.assertEqual(rec["n_errors"], 0)
-        self.assertEqual(rec["scaffold_cells"], 1)
-        self.assertEqual(rec["scaffold_errors"], 1)
+        rec_clean = json.loads(report_clean.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec_clean["status"], "ok")
+        self.assertEqual(rec_clean["n_errors"], 0)
+        self.assertEqual(rec_clean["scaffold_cells"], 1)
+        self.assertEqual(rec_clean["scaffold_errors"], 0)
 
-        written = json.loads(nb.read_text(encoding="utf-8"))
-        # Exercise scaffold must have outputs and execution_count cleared
+        written = json.loads(clean_nb.read_text(encoding="utf-8"))
+        # Exercise scaffold must have outputs and execution_count cleared on write
         self.assertEqual(written["cells"][1]["outputs"], [])
         self.assertIsNone(written["cells"][1]["execution_count"])
         # Solution cell must retain output and execution_count

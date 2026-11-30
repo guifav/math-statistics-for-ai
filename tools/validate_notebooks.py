@@ -608,6 +608,13 @@ def _prepare_python_source(text: str) -> str | None:
             return None
         lines[start_idx] = "\n" if lines[start_idx].endswith("\n") else ""
 
+    candidate = "".join(lines)
+    try:
+        ast.parse(candidate)
+        return candidate
+    except SyntaxError:
+        pass
+
     out: list[str] = []
     in_triple: str | None = None
     for line in lines:

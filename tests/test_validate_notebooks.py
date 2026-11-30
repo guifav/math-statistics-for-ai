@@ -887,12 +887,16 @@ class ValidateNotebooksTestCase(unittest.TestCase):
 
         # Live calls, inline comments after live code, normal prose comments,
         # multiline string literals, Python cell-magic with multiline string,
-        # and non-Python cell-magics pass.
+        # multiline modulo continuations starting with `%`, and non-Python
+        # cell-magics pass.
         allowed_snippets = [
             "# Curva teorica da normal\npdf = stats.norm.pdf(x, 0, 1)\nax.plot(x, pdf)",
             "ax.plot(x, y)  # equivalente a plt.plot(x, y)",
             'example = """\n# ax.plot(x, y)\n# pdf = stats.norm.pdf(x, 0, 1)\n"""\nprint(example)',
             'msg = """\n!nota importante\n%percentual\n"""\nprint(msg)',
+            "resto = (10\n         % 3)\nprint(resto)",
+            "x = 10 \\\n% 3\nprint(x)",
+            "%%time\nresto = (10\n         % 3)\nprint(resto)",
             '%%capture\ns = """\n# ax.plot(x, y)\n"""\nprint(s)',
             "%%bash\n# ax.plot(x, y)\n# removed\necho ok",
         ]

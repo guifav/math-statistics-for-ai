@@ -900,6 +900,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "resto = (10\n         % 3)\n%matplotlib inline\nprint(resto)",
             "y = 3\nx = 10 \\\n% y\n%matplotlib inline\nprint(x)",
             "%%time\nresto = (10\n         % 3)\n%matplotlib inline\nprint(resto)",
+            's = "abc\\\n["\n%matplotlib inline\nresto = (10\n         % 3)\nprint(s, resto)',
             '%%capture\ns = """\n# ax.plot(x, y)\n"""\nprint(s)',
             "%%bash\n# ax.plot(x, y)\n# removed\necho ok",
         ]
@@ -972,6 +973,16 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             (
                 "%%time\n"
                 "class CellMagicLayer:\n"
+                "    def forward(self, x):\n"
+                "        return x",
+                "identity forward()",
+            ),
+            (
+                '%%time\n'
+                's = "abc\\\n'
+                '["\n'
+                "%matplotlib inline\n"
+                "class ContinuedStringMagicLayer:\n"
                 "    def forward(self, x):\n"
                 "        return x",
                 "identity forward()",

@@ -535,17 +535,20 @@ LINE_MAGIC_RE = re.compile(r"^(?:%[A-Za-z_]\w*(?:\s|$)|!)")
 
 
 def _scan_line_syntax_state(
-    line: str, in_triple: str | None, bracket_depth: int
-) -> tuple[str | None, int, bool]:
-    """Track triple-quoted string state, bracket nesting, and line continuation.
+    line: str,
+    in_triple: str | None,
+    in_single: str | None,
+    bracket_depth: int,
+) -> tuple[str | None, str | None, int, bool]:
+    """Track triple-quoted/single-quoted string state, brackets, and line continuation.
 
     Ignores quotes, brackets, and backslashes inside `#` comments and string
     literals so continuation lines starting with `%` (modulo operator) or lines
-    inside multiline strings are never misidentified as IPython line magics.
+    inside multiline / backslash-continued strings are never misidentified as
+    IPython line magics.
     """
     i = 0
     n = len(line)
-    in_single: str | None = None
     saw_comment = False
     while i < n:
         ch = line[i]
@@ -583,10 +586,17 @@ def _scan_line_syntax_state(
         elif ch in ")]}":
             bracket_depth = max(0, bracket_depth - 1)
         i += 1
+    raw = line.rstrip("\r\n")
+    trailing_bs = len(raw) - len(raw.rstrip("\\"))
+    if in_single is not None and trailing_bs % 2 == 0:
+        in_single = None
     ends_with_backslash = (
-        in_triple is None and not saw_comment and line.rstrip("\r\n").endswith("\\")
+        in_triple is None
+        and in_single is None
+        and not saw_comment
+        and trailing_bs % 2 == 1
     )
-    return in_triple, bracket_depth, ends_with_backslash
+    return in_triple, in_single, bracket_depth, ends_with_backslash
 
 
 def _prepare_python_source(text: str) -> str | None:
@@ -632,12 +642,14 @@ def _prepare_python_source(text: str) -> str | None:
 
     out: list[str] = []
     in_triple: str | None = None
+    in_single: str | None = None
     bracket_depth = 0
     prev_backslash = False
     for line in lines:
         stripped = line.lstrip()
         if (
             in_triple is None
+            and in_single is None
             and bracket_depth == 0
             and not prev_backslash
             and LINE_MAGIC_RE.match(stripped)
@@ -648,8 +660,8 @@ def _prepare_python_source(text: str) -> str | None:
             prev_backslash = False
         else:
             out.append(line)
-            in_triple, bracket_depth, prev_backslash = _scan_line_syntax_state(
-                line, in_triple, bracket_depth
+            in_triple, in_single, bracket_depth, prev_backslash = _scan_line_syntax_state(
+                line, in_triple, in_single, bracket_depth
             )
     return "".join(out)
 

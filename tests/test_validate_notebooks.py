@@ -885,10 +885,16 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                     f"Expected Rule 21 error for {snippet!r}, got {errors}",
                 )
 
-        # Live calls, normal prose comments, and multiline string literals pass
+        # Live calls, inline comments after live code, normal prose comments,
+        # multiline string literals, Python cell-magic with multiline string,
+        # and non-Python cell-magics pass.
         allowed_snippets = [
             "# Curva teorica da normal\npdf = stats.norm.pdf(x, 0, 1)\nax.plot(x, pdf)",
+            "ax.plot(x, y)  # equivalente a plt.plot(x, y)",
             'example = """\n# ax.plot(x, y)\n# pdf = stats.norm.pdf(x, 0, 1)\n"""\nprint(example)',
+            'msg = """\n!nota importante\n%percentual\n"""\nprint(msg)',
+            '%%capture\ns = """\n# ax.plot(x, y)\n"""\nprint(s)',
+            "%%bash\n# ax.plot(x, y)\n# removed\necho ok",
         ]
         for snippet in allowed_snippets:
             with self.subTest(allowed=snippet[:40]):
@@ -932,10 +938,33 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 "        return x",
                 "identity forward()",
             ),
-            # Preceded by line-magic %matplotlib inline
+            # Preceded by line-magic %matplotlib inline (top-level or mid-cell or indented)
             (
                 "%matplotlib inline\n"
                 "class MagicLayer:\n"
+                "    def forward(self, x):\n"
+                "        return x",
+                "identity forward()",
+            ),
+            (
+                "# config\n"
+                "%matplotlib inline\n"
+                "class MidCellMagicLayer:\n"
+                "    def forward(self, x):\n"
+                "        return x",
+                "identity forward()",
+            ),
+            (
+                "if profiling:\n"
+                "    %timeit x\n"
+                "class IndentedMagicLayer:\n"
+                "    def forward(self, x):\n"
+                "        return x",
+                "identity forward()",
+            ),
+            (
+                "%%time\n"
+                "class CellMagicLayer:\n"
                 "    def forward(self, x):\n"
                 "        return x",
                 "identity forward()",
@@ -1022,6 +1051,82 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 "        return f(1)",
                 "does not reference input parameters",
             ),
+            # Terminated if-branch (return) must not keep x live after else overwrites it
+            (
+                "class TerminatedIfLayer:\n"
+                "    def forward(self, x):\n"
+                "        if self.disabled:\n"
+                "            return np.zeros(1)\n"
+                "        else:\n"
+                "            x = np.ones(1)\n"
+                "        return np.tanh(x)",
+                "does not reference input parameters",
+            ),
+            # try/except/else where both except and else overwrite x
+            (
+                "class TryExceptElseOverwriteLayer:\n"
+                "    def forward(self, x):\n"
+                "        try:\n"
+                "            y = 1\n"
+                "        except Exception:\n"
+                "            x = np.zeros(1)\n"
+                "        else:\n"
+                "            x = np.ones(1)\n"
+                "        return np.tanh(x)",
+                "does not reference input parameters",
+            ),
+            # Exhaustive match with irrefutable case _ overwriting x in all cases
+            (
+                "class MatchOverwriteLayer:\n"
+                "    def forward(self, x):\n"
+                "        match self.mode:\n"
+                '            case "a":\n'
+                "                x = np.zeros(1)\n"
+                "            case _:\n"
+                "                x = np.ones(1)\n"
+                "        return np.tanh(x)",
+                "does not reference input parameters",
+            ),
+            # Late-binding closure called AFTER x is overwritten
+            (
+                "class LateBindingDefLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h():\n"
+                "            return np.tanh(x)\n"
+                "        x = np.zeros(1)\n"
+                "        return h()",
+                "does not reference input parameters",
+            ),
+            # Late-binding lambda called AFTER x is overwritten
+            (
+                "class LateBindingLambdaLayer:\n"
+                "    def forward(self, x):\n"
+                "        f = lambda: np.tanh(x)\n"
+                "        x = np.zeros(1)\n"
+                "        return f()",
+                "does not reference input parameters",
+            ),
+            # Nested function writing x via nonlocal before x is read
+            (
+                "class NonlocalOverwriteLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h():\n"
+                "            nonlocal x\n"
+                "            x = np.zeros(1)\n"
+                "        h()\n"
+                "        return np.tanh(x)",
+                "does not reference input parameters",
+            ),
+            # Nested function declaring global x shadows enclosing forward param
+            (
+                "class GlobalShadowLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h():\n"
+                "            global x\n"
+                "            return np.tanh(x)\n"
+                "        return h()",
+                "does not reference input parameters",
+            ),
         ]
         for snippet, expected_fragment in bad_forwards:
             with self.subTest(expected=expected_fragment, snippet=snippet[:45]):
@@ -1060,6 +1165,42 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 "        def h():\n"
                 "            return self.net(x)\n"
                 "        return h()"
+            ),
+            (
+                "class EscapingLambdaLayer:\n"
+                "    def forward(self, x):\n"
+                "        return lambda: self.net(x)"
+            ),
+            (
+                "class NamedEscapingLambdaLayer:\n"
+                "    def forward(self, x):\n"
+                "        f = lambda: self.net(x)\n"
+                "        return f"
+            ),
+            (
+                "class DefaultEarlyBindLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h(v=x):\n"
+                "            return np.tanh(v)\n"
+                "        x = np.zeros(1)\n"
+                "        return h()"
+            ),
+            (
+                "class NonlocalReadWriteLayer:\n"
+                "    def forward(self, x):\n"
+                "        def h():\n"
+                "            nonlocal x\n"
+                "            x = x + 1\n"
+                "        h()\n"
+                "        return np.tanh(x)"
+            ),
+            (
+                "class NonExhaustiveMatchLayer:\n"
+                "    def forward(self, x):\n"
+                "        match self.mode:\n"
+                '            case "a":\n'
+                "                x = np.zeros(1)\n"
+                "        return np.tanh(x)"
             ),
             (
                 "class CompReadLayer:\n"

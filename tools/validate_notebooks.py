@@ -530,60 +530,127 @@ def _md_looks_like_python(text: str) -> bool:
     return len(hits) >= 2
 
 
+PYTHON_CELL_MAGICS = frozenset({"%%time", "%%timeit", "%%capture", "%%python", "%%python3"})
+
+
+def _scan_line_triple_quote_state(line: str, in_triple: str | None) -> str | None:
+    """Track Python triple-quoted string state across a single source line.
+
+    Ignores quotes inside `#` comments and single-quoted strings so a line
+    starting with `%` or `!` inside a multiline string is never rewritten.
+    """
+    i = 0
+    n = len(line)
+    in_single: str | None = None
+    while i < n:
+        ch = line[i]
+        if in_triple is not None:
+            if ch == "\\":
+                i += 2
+                continue
+            if line.startswith(in_triple, i):
+                in_triple = None
+                i += 3
+                continue
+            i += 1
+            continue
+        if in_single is not None:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == in_single:
+                in_single = None
+            i += 1
+            continue
+        if ch == "#":
+            break
+        if ch in ("'", '"'):
+            if line.startswith(ch * 3, i):
+                in_triple = ch * 3
+                i += 3
+                continue
+            in_single = ch
+            i += 1
+            continue
+        i += 1
+    return in_triple
+
+
 def _prepare_python_source(text: str) -> str | None:
     """Prepare a code cell for Python tokenize/AST inspection.
 
-    Cell magics (`%%...`) are returned as None because their body may not be
-    Python. Line magics (`%...`, `!...`) are replaced by blank lines (preserving
-    line breaks so 1-based line numbers remain accurate). If `text` already
-    parses as valid Python (e.g. `%` inside a multiline string), it is returned
-    unchanged.
+    - Python-body cell magics (`%%time`, `%%timeit`, `%%capture`, `%%python`,
+      `%%python3`): strips the `%%...` directive line (replacing with a blank
+      line to preserve 1-based line numbers) and parses the body as Python.
+    - Non-Python cell magics (`%%bash`, `%%sh`, `%%sql`, `%%html`, `%%writefile`,
+      etc.): returns None so callers skip Python tokenize/AST checks without
+      false-firing on non-Python scripts.
+    - Line magics (`%...`, `!...`) outside multiline strings: top-level lines
+      are replaced by blank lines; indented lines are replaced by `<indent>pass`
+      so enclosing blocks (`if profiling:\\n    %timeit ...`) stay valid Python.
     """
-    if text.lstrip().startswith("%%"):
-        return None
     lines = text.splitlines(keepends=True)
-    if not any(line.lstrip().startswith(("%", "!")) for line in lines):
+    if not lines:
         return text
-    try:
-        ast.parse(text)
+
+    start_idx = 0
+    for idx, line in enumerate(lines):
+        if line.strip():
+            start_idx = idx
+            break
+    else:
         return text
-    except SyntaxError:
-        pass
-    cleaned = [
-        ("\n" if line.endswith("\n") else "") if line.lstrip().startswith(("%", "!")) else line
-        for line in lines
-    ]
-    return "".join(cleaned)
+
+    first_stripped = lines[start_idx].lstrip()
+    if first_stripped.startswith("%%"):
+        magic_name = first_stripped.split()[0].lower()
+        if magic_name not in PYTHON_CELL_MAGICS:
+            return None
+        lines[start_idx] = "\n" if lines[start_idx].endswith("\n") else ""
+
+    out: list[str] = []
+    in_triple: str | None = None
+    for line in lines:
+        if in_triple is None and line.lstrip().startswith(("%", "!")):
+            newline = "\n" if line.endswith("\n") else ""
+            indent = line[: len(line) - len(line.lstrip(" \t"))]
+            out.append(f"{indent}pass{newline}" if indent else newline)
+        else:
+            out.append(line)
+            in_triple = _scan_line_triple_quote_state(line, in_triple)
+    return "".join(out)
 
 
-def _iter_python_comments(text: str) -> list[str]:
-    """Extract real Python comment tokens (starting with `#`) from a code cell.
+def _iter_python_comments(text: str) -> list[tuple[str, bool]]:
+    """Extract real Python comments as `(comment_text, is_full_line)` pairs.
 
-    Runs `tokenize.generate_tokens` on line-magic-cleaned source so comments
-    inside string literals (including multiline strings) are never flagged.
-    Falls back to comment-only lines when `text` is a cell magic or triggers a
-    tokenization error on broken syntax (which `ast.parse` reports separately).
+    Returns `[]` for non-Python cell magics (`%%bash`, `%%sql`, etc.). For
+    Python cells (including line-magics and Python cell-magics), tokenizes the
+    prepared source so string literals are ignored and full-line vs inline
+    comments are distinguished via `tok.line[:tok.start[1]].strip() == ""`.
+    Falls back to comment-only lines on broken syntax (`TokenError`).
     """
     prepared = _prepare_python_source(text)
-    if prepared is not None:
-        try:
-            return [
-                tok.string.strip()
-                for tok in tokenize.generate_tokens(io.StringIO(prepared).readline)
-                if tok.type == tokenize.COMMENT
-            ]
-        except (tokenize.TokenError, IndentationError):
-            pass
-    return [
-        line.strip()
-        for line in text.splitlines()
-        if line.lstrip().startswith("#")
-    ]
+    if prepared is None:
+        return []
+    try:
+        comments: list[tuple[str, bool]] = []
+        for tok in tokenize.generate_tokens(io.StringIO(prepared).readline):
+            if tok.type == tokenize.COMMENT:
+                is_full_line = tok.line[: tok.start[1]].strip() == ""
+                comments.append((tok.string.strip(), is_full_line))
+        return comments
+    except (tokenize.TokenError, IndentationError):
+        return [
+            (line.strip(), True)
+            for line in prepared.splitlines()
+            if line.lstrip().startswith("#")
+        ]
 
 
 def _find_removed_comment(text: str) -> str | None:
-    """Rule 20(a): detect Python comments containing the word `removed`."""
-    for comment in _iter_python_comments(text):
+    """Rule 20(a): detect Python comments (full-line or inline) containing `removed`."""
+    for comment, _ in _iter_python_comments(text):
         if COMMENT_REMOVED_RE.search(comment):
             return comment
     return None
@@ -626,9 +693,9 @@ def _is_constant_print_only(tree: ast.Module) -> bool:
 
 
 def _find_commented_plot_or_stats(text: str) -> str | None:
-    """Rule 21: detect commented-out plot or scipy.stats calculation tokens."""
-    for comment in _iter_python_comments(text):
-        if COMMENTED_PLOT_OR_STATS_RE.search(comment):
+    """Rule 21: detect full-line commented-out plot or scipy.stats calculation tokens."""
+    for comment, is_full_line in _iter_python_comments(text):
+        if is_full_line and COMMENTED_PLOT_OR_STATS_RE.search(comment):
             return comment
     return None
 
@@ -660,6 +727,15 @@ def _extract_pattern_names(pattern: ast.AST) -> set[str]:
     return names
 
 
+def _is_irrefutable_pattern(pattern: ast.AST) -> bool:
+    """Return True if a match-case pattern matches any value (PEP 634)."""
+    if hasattr(ast, "MatchAs") and isinstance(pattern, ast.MatchAs):
+        return pattern.pattern is None or _is_irrefutable_pattern(pattern.pattern)
+    if hasattr(ast, "MatchOr") and isinstance(pattern, ast.MatchOr):
+        return any(_is_irrefutable_pattern(p) for p in pattern.patterns)
+    return False
+
+
 def _collect_function_arg_names(args: ast.arguments) -> set[str]:
     names = {a.arg for a in args.posonlyargs}
     names.update(a.arg for a in args.args)
@@ -671,60 +747,68 @@ def _collect_function_arg_names(args: ast.arguments) -> set[str]:
     return names
 
 
-def _collect_nested_local_bindings(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-    """Return names bound locally in a nested function (params + local assignments).
+def _collect_nested_scope_info(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> tuple[set[str], set[str]]:
+    """Return `(shadowed_names, nonlocal_names)` for a nested function body.
 
-    In Python, any variable assigned anywhere inside a function body (unless
-    declared `nonlocal` or `global`) shadows an enclosing variable of the same
-    name throughout that nested function's body.
+    In Python:
+    - `global x` binds `x` to module globals, shadowing enclosing `forward()` params.
+    - Any local assignment (unless declared `nonlocal`) shadows enclosing params.
+    - Only `nonlocal x` preserves reference/write access to enclosing `forward()` params.
     """
-    bound = _collect_function_arg_names(fn.args)
-    non_local: set[str] = set()
+    arg_names = _collect_function_arg_names(fn.args)
+    assigned: set[str] = set()
+    globals_decl: set[str] = set()
+    nonlocals_decl: set[str] = set()
 
     def collect_named_exprs(node: ast.AST) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             return
         if isinstance(node, ast.NamedExpr):
-            bound.add(node.target.id)
+            assigned.add(node.target.id)
         for child in ast.iter_child_nodes(node):
             collect_named_exprs(child)
 
     def walk_scope(stmts: list[ast.stmt]) -> None:
         for stmt in stmts:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                bound.add(stmt.name)
+                assigned.add(stmt.name)
                 continue
             if isinstance(stmt, ast.ClassDef):
-                bound.add(stmt.name)
+                assigned.add(stmt.name)
                 continue
-            if isinstance(stmt, (ast.Global, ast.Nonlocal)):
-                non_local.update(stmt.names)
+            if isinstance(stmt, ast.Global):
+                globals_decl.update(stmt.names)
+                continue
+            if isinstance(stmt, ast.Nonlocal):
+                nonlocals_decl.update(stmt.names)
                 continue
             if isinstance(stmt, ast.Assign):
                 for t in stmt.targets:
-                    bound.update(_extract_bound_names(t))
+                    assigned.update(_extract_bound_names(t))
                 collect_named_exprs(stmt.value)
             elif isinstance(stmt, ast.AnnAssign):
                 if isinstance(stmt.target, ast.Name):
-                    bound.add(stmt.target.id)
+                    assigned.add(stmt.target.id)
                 if stmt.value is not None:
                     collect_named_exprs(stmt.value)
             elif isinstance(stmt, ast.AugAssign):
-                bound.update(_extract_bound_names(stmt.target))
+                assigned.update(_extract_bound_names(stmt.target))
                 collect_named_exprs(stmt.value)
             elif isinstance(stmt, ast.Delete):
                 for t in stmt.targets:
-                    bound.update(_extract_bound_names(t))
+                    assigned.update(_extract_bound_names(t))
             elif isinstance(stmt, (ast.For, ast.AsyncFor)):
                 collect_named_exprs(stmt.iter)
-                bound.update(_extract_bound_names(stmt.target))
+                assigned.update(_extract_bound_names(stmt.target))
                 walk_scope(stmt.body)
                 walk_scope(stmt.orelse)
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
                     collect_named_exprs(item.context_expr)
                     if item.optional_vars is not None:
-                        bound.update(_extract_bound_names(item.optional_vars))
+                        assigned.update(_extract_bound_names(item.optional_vars))
                 walk_scope(stmt.body)
             elif isinstance(stmt, ast.If):
                 collect_named_exprs(stmt.test)
@@ -738,206 +822,456 @@ def _collect_nested_local_bindings(fn: ast.FunctionDef | ast.AsyncFunctionDef) -
                 walk_scope(stmt.body)
                 for handler in stmt.handlers:
                     if handler.name:
-                        bound.add(handler.name)
+                        assigned.add(handler.name)
                     walk_scope(handler.body)
                 walk_scope(stmt.orelse)
                 walk_scope(stmt.finalbody)
             elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
                 collect_named_exprs(stmt.subject)
                 for case in stmt.cases:
-                    bound.update(_extract_pattern_names(case.pattern))
+                    assigned.update(_extract_pattern_names(case.pattern))
                     if case.guard is not None:
                         collect_named_exprs(case.guard)
                     walk_scope(case.body)
             elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
                 for alias in stmt.names:
-                    bound.add(alias.asname or alias.name.split(".")[0])
+                    assigned.add(alias.asname or alias.name.split(".")[0])
             else:
                 collect_named_exprs(stmt)
 
     walk_scope(fn.body)
-    return bound - non_local
+    shadowed = arg_names | globals_decl | (assigned - nonlocals_decl)
+    effective_nonlocals = nonlocals_decl - arg_names - globals_decl
+    return shadowed, effective_nonlocals
 
 
-def _forward_reads_live_param(body: list[ast.stmt], extra_params: set[str]) -> bool:
-    """Return True iff `body` may read any original parameter in `extra_params`.
+def _merge_closure_maps(
+    maps: list[dict[str, tuple[set[str], set[str]]]],
+) -> dict[str, tuple[set[str], set[str]]]:
+    """Merge closure summaries across converging control-flow branches."""
+    if not maps:
+        return {}
+    all_keys: set[str] = set()
+    for m in maps:
+        all_keys.update(m.keys())
+    merged: dict[str, tuple[set[str], set[str]]] = {}
+    for key in all_keys:
+        present = [m[key] for m in maps if key in m]
+        reads = set().union(*(r for r, _ in present))
+        if len(present) == len(maps):
+            writes = set.intersection(*(w for _, w in present))
+        else:
+            writes = set()
+        merged[key] = (reads, writes)
+    return merged
 
-    Scope- and execution-order-aware analysis:
-    - Rebinding a parameter before reading it (`x = zeros(); return tanh(x)`)
-      removes `x` from `live_params`, while `x = x + 1` or `x += 1` reads `x`
-      before updating it.
-    - Comprehensions evaluate the first generator's `iter` in the outer scope,
-      then shadow generator targets for inner filters/generators/elements.
-    - Nested functions and lambdas shadow their own parameters and local
-      bindings, while still allowing closures that read an outer live parameter.
-    - Branches (`if`/`try`/`match`) receive independent copies of `live_params`
-      and merge via set union so a rebind in one branch does not mask a read in
-      another.
+
+def _analyze_body_param_flow(
+    body: list[ast.stmt],
+    tracked_params: set[str],
+    initial_closures: dict[str, tuple[set[str], set[str]]] | None = None,
+) -> tuple[bool, set[str], bool, list[set[str]]]:
+    """Run flow- and scope-sensitive analysis on `body` for `tracked_params`.
+
+    Returns `(read_any, out_live, falls_through, return_lives)`:
+    - `read_any`: True if any original parameter in `tracked_params` may be read
+      while still live (including through called/escaping closures).
+    - `out_live`: parameters still live when `body` falls through.
+    - `falls_through`: False if all paths terminate (`return`/`raise`/`break`/`continue`).
+    - `return_lives`: list of live-param sets observed at each `return` statement.
     """
     found = False
+    return_lives: list[set[str]] = []
 
-    def check_target_loads(target: ast.AST, live: set[str]) -> None:
-        if found or not live:
-            return
+    def summarize_lambda(
+        lam: ast.Lambda,
+        outer_closures: dict[str, tuple[set[str], set[str]]],
+    ) -> set[str]:
+        shadowed = _collect_function_arg_names(lam.args)
+        candidates = tracked_params - shadowed
+        reads: set[str] = set()
+        for param in candidates:
+            sub_closures = {k: v for k, v in outer_closures.items() if k not in shadowed}
+            read_p, _, _, _ = _analyze_body_param_flow(
+                [ast.Return(value=lam.body)], {param}, sub_closures
+            )
+            if read_p:
+                reads.add(param)
+        return reads
+
+    def summarize_nested_fn(
+        fn: ast.FunctionDef | ast.AsyncFunctionDef,
+        outer_closures: dict[str, tuple[set[str], set[str]]],
+    ) -> tuple[set[str], set[str]]:
+        shadowed, nonlocals_decl = _collect_nested_scope_info(fn)
+        candidates = tracked_params - shadowed
+        reads: set[str] = set()
+        guaranteed_writes: set[str] = set()
+        sub_closures = {k: v for k, v in outer_closures.items() if k not in shadowed}
+        for param in candidates:
+            read_p, out_p, falls_p, ret_lives_p = _analyze_body_param_flow(
+                fn.body, {param}, sub_closures
+            )
+            if read_p:
+                reads.add(param)
+            if param in nonlocals_decl:
+                normal_exits = list(ret_lives_p)
+                if falls_p:
+                    normal_exits.append(out_p)
+                if normal_exits and all(param not in exit_live for exit_live in normal_exits):
+                    guaranteed_writes.add(param)
+        return reads, guaranteed_writes
+
+    def check_target_loads(
+        target: ast.AST,
+        live: set[str],
+        closures: dict[str, tuple[set[str], set[str]]],
+    ) -> None:
         if isinstance(target, (ast.Tuple, ast.List)):
             for elt in target.elts:
-                check_target_loads(elt, live)
+                check_target_loads(elt, live, closures)
         elif isinstance(target, ast.Starred):
-            check_target_loads(target.value, live)
+            check_target_loads(target.value, live, closures)
         elif isinstance(target, ast.Attribute):
-            check_expr(target.value, live)
+            check_expr(target.value, live, closures)
         elif isinstance(target, ast.Subscript):
-            check_expr(target.value, live)
-            check_expr(target.slice, live)
+            check_expr(target.value, live, closures)
+            check_expr(target.slice, live, closures)
 
-    def check_expr(expr: ast.AST | None, live: set[str]) -> None:
+    def check_expr(
+        expr: ast.AST | None,
+        live: set[str],
+        closures: dict[str, tuple[set[str], set[str]]],
+    ) -> None:
         nonlocal found
-        if found or expr is None or not live:
+        if expr is None:
             return
         if isinstance(expr, ast.Name):
-            if isinstance(expr.ctx, ast.Load) and expr.id in live:
-                found = True
+            if isinstance(expr.ctx, ast.Load):
+                if expr.id in live:
+                    found = True
+                if expr.id in closures:
+                    free_reads, _ = closures[expr.id]
+                    if free_reads & live:
+                        found = True
+            return
+        if isinstance(expr, ast.Call):
+            if isinstance(expr.func, ast.Name) and expr.func.id in closures:
+                for arg in expr.args:
+                    check_expr(arg, live, closures)
+                for kw in expr.keywords:
+                    check_expr(kw.value, live, closures)
+                free_reads, nonlocal_writes = closures[expr.func.id]
+                if free_reads & live:
+                    found = True
+                if nonlocal_writes:
+                    live.difference_update(nonlocal_writes)
+                return
+            check_expr(expr.func, live, closures)
+            for arg in expr.args:
+                check_expr(arg, live, closures)
+            for kw in expr.keywords:
+                check_expr(kw.value, live, closures)
             return
         if isinstance(expr, ast.Lambda):
+            # Anonymous / escaping lambda evaluated in place (defaults + captured body)
             for default in expr.args.defaults:
-                check_expr(default, live)
+                check_expr(default, live, closures)
             for default in expr.args.kw_defaults:
-                check_expr(default, live)
-            inner_live = live - _collect_function_arg_names(expr.args)
-            check_expr(expr.body, inner_live)
+                check_expr(default, live, closures)
+            arg_names = _collect_function_arg_names(expr.args)
+            inner_live = live - arg_names
+            inner_closures = {k: v for k, v in closures.items() if k not in arg_names}
+            check_expr(expr.body, inner_live, inner_closures)
             return
         if isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
             comp_live = set(live)
+            comp_closures = dict(closures)
             for gen in expr.generators:
-                check_expr(gen.iter, comp_live)
-                check_target_loads(gen.target, comp_live)
-                comp_live -= _extract_bound_names(gen.target)
+                check_expr(gen.iter, comp_live, comp_closures)
+                check_target_loads(gen.target, comp_live, comp_closures)
+                bound = _extract_bound_names(gen.target)
+                comp_live -= bound
+                for name in bound:
+                    comp_closures.pop(name, None)
                 for if_clause in gen.ifs:
-                    check_expr(if_clause, comp_live)
+                    check_expr(if_clause, comp_live, comp_closures)
             if isinstance(expr, ast.DictComp):
-                check_expr(expr.key, comp_live)
-                check_expr(expr.value, comp_live)
+                check_expr(expr.key, comp_live, comp_closures)
+                check_expr(expr.value, comp_live, comp_closures)
             else:
-                check_expr(expr.elt, comp_live)
+                check_expr(expr.elt, comp_live, comp_closures)
             return
         if isinstance(expr, ast.BoolOp):
             for val in expr.values:
-                check_expr(val, set(live))
+                check_expr(val, set(live), closures)
             return
         if isinstance(expr, ast.IfExp):
-            check_expr(expr.test, live)
-            check_expr(expr.body, set(live))
-            check_expr(expr.orelse, set(live))
+            check_expr(expr.test, live, closures)
+            check_expr(expr.body, set(live), closures)
+            check_expr(expr.orelse, set(live), closures)
             return
         if isinstance(expr, ast.NamedExpr):
-            check_expr(expr.value, live)
+            check_expr(expr.value, live, closures)
             live.discard(expr.target.id)
             return
         for child in ast.iter_child_nodes(expr):
-            check_expr(child, live)
+            check_expr(child, live, closures)
 
-    def check_stmts(stmts: list[ast.stmt], live: set[str]) -> set[str]:
+    def check_stmts(
+        stmts: list[ast.stmt],
+        live: set[str],
+        closures: dict[str, tuple[set[str], set[str]]],
+    ) -> tuple[set[str], bool, dict[str, tuple[set[str], set[str]]]]:
         nonlocal found
         cur = set(live)
+        cur_closures = dict(closures)
         for stmt in stmts:
-            if found or not cur:
-                return cur
+            if isinstance(stmt, ast.Return):
+                check_expr(stmt.value, cur, cur_closures)
+                return_lives.append(set(cur))
+                return set(), False, cur_closures
+            if isinstance(stmt, ast.Raise):
+                check_expr(stmt.exc, cur, cur_closures)
+                check_expr(stmt.cause, cur, cur_closures)
+                return set(), False, cur_closures
+            if isinstance(stmt, (ast.Break, ast.Continue)):
+                return set(), False, cur_closures
+
             if isinstance(stmt, ast.Assign):
-                check_expr(stmt.value, cur)
-                for target in stmt.targets:
-                    check_target_loads(target, cur)
-                    cur -= _extract_bound_names(target)
+                if (
+                    len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], ast.Name)
+                    and isinstance(stmt.value, ast.Lambda)
+                ):
+                    for default in stmt.value.args.defaults:
+                        check_expr(default, cur, cur_closures)
+                    for default in stmt.value.args.kw_defaults:
+                        check_expr(default, cur, cur_closures)
+                    reads = summarize_lambda(stmt.value, cur_closures)
+                    target_name = stmt.targets[0].id
+                    cur.discard(target_name)
+                    cur_closures[target_name] = (reads, set())
+                else:
+                    check_expr(stmt.value, cur, cur_closures)
+                    for target in stmt.targets:
+                        check_target_loads(target, cur, cur_closures)
+                        bound = _extract_bound_names(target)
+                        cur -= bound
+                        for name in bound:
+                            cur_closures.pop(name, None)
             elif isinstance(stmt, ast.AnnAssign):
                 if stmt.value is not None:
-                    check_expr(stmt.value, cur)
-                    check_target_loads(stmt.target, cur)
-                    cur -= _extract_bound_names(stmt.target)
+                    if isinstance(stmt.target, ast.Name) and isinstance(stmt.value, ast.Lambda):
+                        for default in stmt.value.args.defaults:
+                            check_expr(default, cur, cur_closures)
+                        for default in stmt.value.args.kw_defaults:
+                            check_expr(default, cur, cur_closures)
+                        reads = summarize_lambda(stmt.value, cur_closures)
+                        cur.discard(stmt.target.id)
+                        cur_closures[stmt.target.id] = (reads, set())
+                    else:
+                        check_expr(stmt.value, cur, cur_closures)
+                        check_target_loads(stmt.target, cur, cur_closures)
+                        bound = _extract_bound_names(stmt.target)
+                        cur -= bound
+                        for name in bound:
+                            cur_closures.pop(name, None)
             elif isinstance(stmt, ast.AugAssign):
                 if isinstance(stmt.target, ast.Name):
                     if stmt.target.id in cur:
                         found = True
+                    cur_closures.pop(stmt.target.id, None)
                 else:
-                    check_target_loads(stmt.target, cur)
-                check_expr(stmt.value, cur)
+                    check_target_loads(stmt.target, cur, cur_closures)
+                check_expr(stmt.value, cur, cur_closures)
             elif isinstance(stmt, ast.Delete):
                 for target in stmt.targets:
-                    check_target_loads(target, cur)
-                    cur -= _extract_bound_names(target)
+                    check_target_loads(target, cur, cur_closures)
+                    bound = _extract_bound_names(target)
+                    cur -= bound
+                    for name in bound:
+                        cur_closures.pop(name, None)
             elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for dec in stmt.decorator_list:
-                    check_expr(dec, cur)
+                    check_expr(dec, cur, cur_closures)
                 for default in stmt.args.defaults:
-                    check_expr(default, cur)
+                    check_expr(default, cur, cur_closures)
                 for default in stmt.args.kw_defaults:
-                    check_expr(default, cur)
-                shadowed = _collect_nested_local_bindings(stmt)
-                check_stmts(stmt.body, cur - shadowed)
+                    check_expr(default, cur, cur_closures)
+                reads, writes = summarize_nested_fn(stmt, cur_closures)
+                if stmt.decorator_list and (reads & cur):
+                    found = True
                 cur.discard(stmt.name)
+                cur_closures[stmt.name] = (reads, writes)
             elif isinstance(stmt, ast.ClassDef):
                 for dec in stmt.decorator_list:
-                    check_expr(dec, cur)
+                    check_expr(dec, cur, cur_closures)
                 for base in stmt.bases:
-                    check_expr(base, cur)
+                    check_expr(base, cur, cur_closures)
                 for kw in stmt.keywords:
-                    check_expr(kw.value, cur)
-                check_stmts(stmt.body, set(cur))
+                    check_expr(kw.value, cur, cur_closures)
+                check_stmts(stmt.body, set(cur), dict(cur_closures))
                 cur.discard(stmt.name)
+                cur_closures.pop(stmt.name, None)
             elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
                 for alias in stmt.names:
-                    cur.discard(alias.asname or alias.name.split(".")[0])
+                    bound_name = alias.asname or alias.name.split(".")[0]
+                    cur.discard(bound_name)
+                    cur_closures.pop(bound_name, None)
             elif isinstance(stmt, ast.If):
-                check_expr(stmt.test, cur)
-                then_live = check_stmts(stmt.body, set(cur))
-                else_live = check_stmts(stmt.orelse, set(cur))
-                cur = then_live | else_live
+                check_expr(stmt.test, cur, cur_closures)
+                then_live, then_falls, then_cl = check_stmts(stmt.body, set(cur), dict(cur_closures))
+                else_live, else_falls, else_cl = check_stmts(stmt.orelse, set(cur), dict(cur_closures))
+                continuing_lives: list[set[str]] = []
+                continuing_cls: list[dict[str, tuple[set[str], set[str]]]] = []
+                if then_falls:
+                    continuing_lives.append(then_live)
+                    continuing_cls.append(then_cl)
+                if else_falls:
+                    continuing_lives.append(else_live)
+                    continuing_cls.append(else_cl)
+                if not continuing_lives:
+                    return set(), False, cur_closures
+                cur = set().union(*continuing_lives)
+                cur_closures = _merge_closure_maps(continuing_cls)
             elif isinstance(stmt, (ast.For, ast.AsyncFor)):
-                check_expr(stmt.iter, cur)
+                check_expr(stmt.iter, cur, cur_closures)
                 body_live = set(cur)
-                check_target_loads(stmt.target, body_live)
-                body_live -= _extract_bound_names(stmt.target)
-                after_body = check_stmts(stmt.body, body_live)
-                after_else = check_stmts(stmt.orelse, set(cur) | after_body)
-                cur = set(cur) | after_body | after_else
+                body_cl = dict(cur_closures)
+                check_target_loads(stmt.target, body_live, body_cl)
+                bound = _extract_bound_names(stmt.target)
+                body_live -= bound
+                for name in bound:
+                    body_cl.pop(name, None)
+                after_body, body_falls, after_body_cl = check_stmts(stmt.body, body_live, body_cl)
+                pre_else_live = set(cur) | (after_body if body_falls else set())
+                pre_else_cl = (
+                    _merge_closure_maps([cur_closures, after_body_cl])
+                    if body_falls
+                    else dict(cur_closures)
+                )
+                after_else, else_falls, after_else_cl = check_stmts(stmt.orelse, pre_else_live, pre_else_cl)
+                cur = pre_else_live | (after_else if else_falls else set())
+                cur_closures = (
+                    _merge_closure_maps([pre_else_cl, after_else_cl])
+                    if else_falls
+                    else pre_else_cl
+                )
             elif isinstance(stmt, ast.While):
-                check_expr(stmt.test, cur)
-                after_body = check_stmts(stmt.body, set(cur))
-                after_else = check_stmts(stmt.orelse, set(cur) | after_body)
-                cur = set(cur) | after_body | after_else
+                check_expr(stmt.test, cur, cur_closures)
+                after_body, body_falls, after_body_cl = check_stmts(stmt.body, set(cur), dict(cur_closures))
+                pre_else_live = set(cur) | (after_body if body_falls else set())
+                pre_else_cl = (
+                    _merge_closure_maps([cur_closures, after_body_cl])
+                    if body_falls
+                    else dict(cur_closures)
+                )
+                after_else, else_falls, after_else_cl = check_stmts(stmt.orelse, pre_else_live, pre_else_cl)
+                cur = pre_else_live | (after_else if else_falls else set())
+                cur_closures = (
+                    _merge_closure_maps([pre_else_cl, after_else_cl])
+                    if else_falls
+                    else pre_else_cl
+                )
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
-                    check_expr(item.context_expr, cur)
+                    check_expr(item.context_expr, cur, cur_closures)
                     if item.optional_vars is not None:
-                        check_target_loads(item.optional_vars, cur)
-                        cur -= _extract_bound_names(item.optional_vars)
-                cur = check_stmts(stmt.body, cur)
+                        check_target_loads(item.optional_vars, cur, cur_closures)
+                        bound = _extract_bound_names(item.optional_vars)
+                        cur -= bound
+                        for name in bound:
+                            cur_closures.pop(name, None)
+                cur, falls, cur_closures = check_stmts(stmt.body, cur, cur_closures)
+                if not falls:
+                    return set(), False, cur_closures
             elif isinstance(stmt, ast.Try) or (hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)):
-                after_body = check_stmts(stmt.body, set(cur))
-                outs = [after_body]
+                body_live, body_falls, body_cl = check_stmts(stmt.body, set(cur), dict(cur_closures))
+                continuing_lives = []
+                continuing_cls = []
                 for handler in stmt.handlers:
-                    h_live = set(cur) | after_body
-                    check_expr(handler.type, h_live)
+                    h_live = set(cur) | (body_live if body_falls else set())
+                    h_cl = (
+                        _merge_closure_maps([cur_closures, body_cl])
+                        if body_falls
+                        else dict(cur_closures)
+                    )
+                    check_expr(handler.type, h_live, h_cl)
                     if handler.name:
                         h_live.discard(handler.name)
-                    outs.append(check_stmts(handler.body, h_live))
-                if stmt.orelse:
-                    outs.append(check_stmts(stmt.orelse, set(after_body)))
-                merged = set().union(*outs)
-                cur = check_stmts(stmt.finalbody, merged) if stmt.finalbody else merged
+                        h_cl.pop(handler.name, None)
+                    h_out, h_falls, h_out_cl = check_stmts(handler.body, h_live, h_cl)
+                    if h_falls:
+                        continuing_lives.append(h_out)
+                        continuing_cls.append(h_out_cl)
+                if body_falls:
+                    if stmt.orelse:
+                        else_out, else_falls, else_out_cl = check_stmts(
+                            stmt.orelse, set(body_live), dict(body_cl)
+                        )
+                        if else_falls:
+                            continuing_lives.append(else_out)
+                            continuing_cls.append(else_out_cl)
+                    else:
+                        continuing_lives.append(body_live)
+                        continuing_cls.append(body_cl)
+                if stmt.finalbody:
+                    if continuing_lives:
+                        merged_live = set().union(*continuing_lives)
+                        merged_cl = _merge_closure_maps(continuing_cls)
+                        cur, falls, cur_closures = check_stmts(stmt.finalbody, merged_live, merged_cl)
+                        if not falls:
+                            return set(), False, cur_closures
+                    else:
+                        # All try/except/else paths terminated; still inspect finally for reads.
+                        final_in = set(cur) | (body_live if body_falls else set())
+                        check_stmts(stmt.finalbody, final_in, dict(cur_closures))
+                        return set(), False, cur_closures
+                else:
+                    if not continuing_lives:
+                        return set(), False, cur_closures
+                    cur = set().union(*continuing_lives)
+                    cur_closures = _merge_closure_maps(continuing_cls)
             elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
-                check_expr(stmt.subject, cur)
-                case_outs: list[set[str]] = [set(cur)]
+                check_expr(stmt.subject, cur, cur_closures)
+                continuing_lives = []
+                continuing_cls = []
+                has_irrefutable = False
                 for case in stmt.cases:
-                    c_live = set(cur) - _extract_pattern_names(case.pattern)
-                    check_expr(case.guard, c_live)
-                    case_outs.append(check_stmts(case.body, c_live))
-                cur = set().union(*case_outs)
+                    pat_names = _extract_pattern_names(case.pattern)
+                    c_live = set(cur) - pat_names
+                    c_cl = {k: v for k, v in cur_closures.items() if k not in pat_names}
+                    check_expr(case.guard, c_live, c_cl)
+                    c_out, c_falls, c_out_cl = check_stmts(case.body, c_live, c_cl)
+                    if c_falls:
+                        continuing_lives.append(c_out)
+                        continuing_cls.append(c_out_cl)
+                    if case.guard is None and _is_irrefutable_pattern(case.pattern):
+                        has_irrefutable = True
+                        break
+                if not has_irrefutable:
+                    continuing_lives.append(set(cur))
+                    continuing_cls.append(dict(cur_closures))
+                if not continuing_lives:
+                    return set(), False, cur_closures
+                cur = set().union(*continuing_lives)
+                cur_closures = _merge_closure_maps(continuing_cls)
             else:
                 for child in ast.iter_child_nodes(stmt):
-                    check_expr(child, cur)
-        return cur
+                    check_expr(child, cur, cur_closures)
+        return cur, True, cur_closures
 
-    check_stmts(body, set(extra_params))
-    return found
+    out_live, falls_through, _ = check_stmts(
+        body, set(tracked_params), dict(initial_closures or {})
+    )
+    return found, out_live, falls_through, return_lives
+
+
+def _forward_reads_live_param(body: list[ast.stmt], extra_params: set[str]) -> bool:
+    """Return True iff `body` may read any original parameter in `extra_params`."""
+    read_any, _, _, _ = _analyze_body_param_flow(body, set(extra_params))
+    return read_any
 
 
 def _find_invalid_forward_methods(tree: ast.Module) -> list[str]:
@@ -1312,21 +1646,16 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 )
 
         tree: ast.Module | None = None
-        if should_parse_python(text):
+        prepared = _prepare_python_source(text)
+        if prepared is not None:
             try:
-                tree = ast.parse(text)
+                tree = ast.parse(prepared)
             except SyntaxError as exc:
-                errors.append(
-                    f"{path}: cell {cell_index}: Python syntax error at line "
-                    f"{exc.lineno}: {exc.msg}"
-                )
-        else:
-            prepared = _prepare_python_source(text)
-            if prepared is not None:
-                try:
-                    tree = ast.parse(prepared)
-                except SyntaxError:
-                    tree = None
+                if should_parse_python(text):
+                    errors.append(
+                        f"{path}: cell {cell_index}: Python syntax error at line "
+                        f"{exc.lineno}: {exc.msg}"
+                    )
 
         if tree is not None and "exercise" not in cell_tags:
             # Rule 20(b): code cell whose AST body is only literal-constant print() calls.

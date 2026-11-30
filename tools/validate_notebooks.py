@@ -531,17 +531,22 @@ def _md_looks_like_python(text: str) -> bool:
 
 
 PYTHON_CELL_MAGICS = frozenset({"%%time", "%%timeit", "%%capture", "%%python", "%%python3"})
+LINE_MAGIC_RE = re.compile(r"^(?:%[A-Za-z_]\w*(?:\s|$)|!)")
 
 
-def _scan_line_triple_quote_state(line: str, in_triple: str | None) -> str | None:
-    """Track Python triple-quoted string state across a single source line.
+def _scan_line_syntax_state(
+    line: str, in_triple: str | None, bracket_depth: int
+) -> tuple[str | None, int, bool]:
+    """Track triple-quoted string state, bracket nesting, and line continuation.
 
-    Ignores quotes inside `#` comments and single-quoted strings so a line
-    starting with `%` or `!` inside a multiline string is never rewritten.
+    Ignores quotes, brackets, and backslashes inside `#` comments and string
+    literals so continuation lines starting with `%` (modulo operator) or lines
+    inside multiline strings are never misidentified as IPython line magics.
     """
     i = 0
     n = len(line)
     in_single: str | None = None
+    saw_comment = False
     while i < n:
         ch = line[i]
         if in_triple is not None:
@@ -563,6 +568,7 @@ def _scan_line_triple_quote_state(line: str, in_triple: str | None) -> str | Non
             i += 1
             continue
         if ch == "#":
+            saw_comment = True
             break
         if ch in ("'", '"'):
             if line.startswith(ch * 3, i):
@@ -572,8 +578,15 @@ def _scan_line_triple_quote_state(line: str, in_triple: str | None) -> str | Non
             in_single = ch
             i += 1
             continue
+        if ch in "([{":
+            bracket_depth += 1
+        elif ch in ")]}":
+            bracket_depth = max(0, bracket_depth - 1)
         i += 1
-    return in_triple
+    ends_with_backslash = (
+        in_triple is None and not saw_comment and line.rstrip("\r\n").endswith("\\")
+    )
+    return in_triple, bracket_depth, ends_with_backslash
 
 
 def _prepare_python_source(text: str) -> str | None:
@@ -585,9 +598,11 @@ def _prepare_python_source(text: str) -> str | None:
     - Non-Python cell magics (`%%bash`, `%%sh`, `%%sql`, `%%html`, `%%writefile`,
       etc.): returns None so callers skip Python tokenize/AST checks without
       false-firing on non-Python scripts.
-    - Line magics (`%...`, `!...`) outside multiline strings: top-level lines
-      are replaced by blank lines; indented lines are replaced by `<indent>pass`
-      so enclosing blocks (`if profiling:\\n    %timeit ...`) stay valid Python.
+    - Line magics (`%<ident>` or `!`) at statement level (outside multiline
+      strings, outside open brackets, and not following a `\\` continuation):
+      top-level lines are replaced by blank lines; indented lines are replaced
+      by `<indent>pass` so enclosing blocks (`if profiling:\\n    %timeit ...`)
+      stay valid Python.
     """
     lines = text.splitlines(keepends=True)
     if not lines:
@@ -617,14 +632,25 @@ def _prepare_python_source(text: str) -> str | None:
 
     out: list[str] = []
     in_triple: str | None = None
+    bracket_depth = 0
+    prev_backslash = False
     for line in lines:
-        if in_triple is None and line.lstrip().startswith(("%", "!")):
+        stripped = line.lstrip()
+        if (
+            in_triple is None
+            and bracket_depth == 0
+            and not prev_backslash
+            and LINE_MAGIC_RE.match(stripped)
+        ):
             newline = "\n" if line.endswith("\n") else ""
             indent = line[: len(line) - len(line.lstrip(" \t"))]
             out.append(f"{indent}pass{newline}" if indent else newline)
+            prev_backslash = False
         else:
             out.append(line)
-            in_triple = _scan_line_triple_quote_state(line, in_triple)
+            in_triple, bracket_depth, prev_backslash = _scan_line_syntax_state(
+                line, in_triple, bracket_depth
+            )
     return "".join(out)
 
 

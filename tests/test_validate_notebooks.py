@@ -897,6 +897,9 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "resto = (10\n         % 3)\nprint(resto)",
             "x = 10 \\\n% 3\nprint(x)",
             "%%time\nresto = (10\n         % 3)\nprint(resto)",
+            "resto = (10\n         % 3)\n%matplotlib inline\nprint(resto)",
+            "y = 3\nx = 10 \\\n% y\n%matplotlib inline\nprint(x)",
+            "%%time\nresto = (10\n         % 3)\n%matplotlib inline\nprint(resto)",
             '%%capture\ns = """\n# ax.plot(x, y)\n"""\nprint(s)',
             "%%bash\n# ax.plot(x, y)\n# removed\necho ok",
         ]

@@ -44,7 +44,7 @@ Você não precisa seguir os 58 notebooks em ordem linear. Escolha a trilha mais
 | **Base Matemática e Estatística** (entender a mecânica dos algoritmos) | `00-matematica` (`0_1`–`0_8`) -> `01-estatistica` (`1_1`–`1_5`) | Google Colab ou `requirements-base.txt` (sem PyTorch) |
 | **Dados e Machine Learning Clássico** (análise, SQL, APIs e modelos tabulares) | `02-data-science` (`2_1`–`2_4`) -> `03-machine-learning` (`3_0`–`3_6`) -> `05D` (`5D_1`, `5D_3`) | Google Colab ou `requirements-base.txt` (sem PyTorch) |
 | **Deep Learning, Visão, NLP e GenAI / LLMs** (PyTorch, Transformers, RAG e LoRA) | `00` (`0_2`, `0_3`, `0_4`, `0_8`) -> `04-deep-learning` (`4_1`–`4_5`) -> `05A` (CV), `05B` (NLP/LLMs/RAG) ou `05C` (GenAI/LoRA/CLIP) | Google Colab ou `requirements.txt` completo |
-| **Séries Temporais e MLOps em Produção** (previsão, deploy, tracking e pipelines) | `01` (`1_2`, `1_4`) -> `05D-series-temporais` (`5D_1`–`5D_4`) -> `06-mlops` (`6_1`–`6_4`) | Google Colab (com `!pip install`) ou `requirements.txt` completo |
+| **Séries Temporais e MLOps em Produção** (previsão, deploy, tracking e pipelines) | `01` (`1_2`, `1_4`) -> `05D-series-temporais` (`5D_1`–`5D_4`) -> `06-mlops` (`6_1`–`6_4`) | Google Colab ou `requirements.txt` completo |
 
 ## Como Usar
 
@@ -53,9 +53,16 @@ Você não precisa seguir os 58 notebooks em ordem linear. Escolha a trilha mais
 Cada notebook abaixo traz o botão **Open in Colab** no catálogo e no próprio cabeçalho. Essa é a forma mais rápida de começar — especialmente nos módulos `00` a `03`, evitando criar ambiente virtual local antes de rodar os primeiros gráficos.
 
 - Os módulos `00` a `05` executam diretamente no runtime padrão do Colab (em `5C_4_finetuning_generativo.ipynb`, rode `!pip install -q peft` caso não esteja pré-instalado).
-- No módulo `06-mlops` (`6_1`, `6_2`, `6_4`), execute `!pip install -q fastapi httpx mlflow skops` na primeira célula do Colab.
+- No módulo `06-mlops`, a primeira célula de código de `6_1` (`fastapi`, `httpx`, `skops`), `6_2` (`mlflow`) e `6_4` (`mlflow`) instala automaticamente as dependências extras ao rodar no Colab (`6_3` usa apenas o runtime padrão).
 
 ### Opção 2: Ambiente local (Python 3.11 ou 3.12)
+
+Clone o repositório com `--depth 1` (evita baixar os cerca de 146 MB do histórico completo) e entre na pasta:
+
+```bash
+git clone --depth 1 https://github.com/guifav/math-statistics-for-ai.git
+cd math-statistics-for-ai
+```
 
 Use **Python 3.11 ou 3.12** (versões suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
@@ -225,7 +232,8 @@ python3 -m unittest discover -s tests -v
 Os notebooks combinam aula, prática guiada e soluções executáveis. Para evitar confusão entre material incompleto e exercício intencional:
 
 - Enunciados usam a expressão `TAREFA DO ALUNO`, não marcadores genéricos de backlog.
-- Células de prática recebem exclusivamente a tag `exercise` (e permanecem sem outputs/execution_count).
+- Células de prática recebem exclusivamente a tag `exercise`, devem executar sem lançar exceção (para não interromper o "Run All" no Jupyter ou Google Colab) e permanecem sem outputs/`execution_count` no repositório (Regras 6(b) e 14 do validador).
+- O runner (`tools/run_notebooks.py --strict`) falha com código de saída 1 diante de qualquer exceção em células `exercise`, mas limpa `outputs` e `execution_count` dessas células ao gravar.
 - Células com implementação de referência recebem exclusivamente a tag `solution` (executadas com outputs), sempre separadas das células `exercise`.
 - O validador falha se encontrar tags duplas `["exercise", "solution"]`, `TAREFA DO ALUNO` em células de código sem tag `exercise`, marcadores genéricos de backlog, sintaxe Python inválida, referências internas quebradas ou caminhos temporários de geração.
 

@@ -15,10 +15,14 @@ Exit codes:
      execution exception, or stored error output)
   2  CLI error (no notebooks found, missing path, invalid arguments, etc.)
 
-Cells tagged `exercise` (without `solution`) are executed but errors inside
-them do not count toward n_errors / strict mode — they are student scaffolds
-that may have `TAREFA DO ALUNO` placeholders. This matches the repo contract
-where `solution`-tagged cells carry the working code that must execute cleanly.
+Cells tagged `exercise` (without `solution`) are student scaffolds with
+`TAREFA DO ALUNO` placeholders. By repo policy every `exercise` scaffold must
+execute cleanly without raising exceptions so standard Jupyter/Colab "Run All"
+never halts mid-notebook. Under `--strict` (`allow_errors=False`), errors in
+`exercise` cells fail execution just like any other code cell (exit code 1).
+When writing outputs back to disk (without `--no-write`), `exercise`-only cells
+are always saved with `outputs=[]` and `execution_count=None` (Validator Rules
+6(b) and 14).
 """
 
 from __future__ import annotations
@@ -44,13 +48,14 @@ except ModuleNotFoundError:  # pragma: no cover - allows CLI/discovery without n
 if NotebookClient is not None:
 
     class _ScaffoldTolerantClient(NotebookClient):
-        """NotebookClient subclass that lets errors raise in scaffold cells
-        (tag `exercise` without `solution`) but does not propagate them. Solution
-        and untagged cells use the standard behaviour controlled by `allow_errors`.
+        """NotebookClient subclass that tracks the last executed cell index.
 
-        nbclient honours `cell.metadata.tags` containing `raises-exception` to
-        allow errors per-cell. We attach that tag at runtime to scaffold cells so
-        the rest of the notebook keeps running even under `allow_errors=False`."""
+        Under strict mode (`allow_errors=False`), errors in `exercise`-only
+        scaffolds are NOT tolerated and propagate as `CellExecutionError`,
+        matching standard Jupyter/Colab "Run All" behaviour. Under non-strict
+        mode (`allow_errors=True`), cell errors are recorded in cell outputs
+        without aborting execution.
+        """
 
         last_cell_index: int | None = None
 
@@ -58,23 +63,9 @@ if NotebookClient is not None:
             self, cell, cell_index, execution_count=None, store_history=True
         ):
             self.last_cell_index = cell_index
-            tags = (cell.metadata or {}).get("tags") or []
-            scaffold = (
-                cell.cell_type == "code"
-                and "exercise" in tags
-                and "solution" not in tags
+            return await super().async_execute_cell(
+                cell, cell_index, execution_count=execution_count, store_history=store_history
             )
-            if scaffold and "raises-exception" not in tags:
-                cell.metadata.setdefault("tags", []).append("raises-exception")
-            try:
-                return await super().async_execute_cell(
-                    cell, cell_index, execution_count=execution_count, store_history=store_history
-                )
-            finally:
-                if scaffold:
-                    # Leave the source/outputs alone but undo the runtime-only tag
-                    new_tags = [t for t in (cell.metadata.get("tags") or []) if t != "raises-exception"]
-                    cell.metadata["tags"] = new_tags
 
 else:
     _ScaffoldTolerantClient = None  # type: ignore[assignment,misc]
@@ -134,7 +125,10 @@ def _is_exercise_only(cell) -> bool:
 def _collect_cell_errors(nb) -> tuple[int, int, int, str | None, int | None]:
     """Return (n_cells, n_errors, scaffold_errors, first_error, first_error_cell).
 
-    first_error_cell is the 1-based index into nb.cells (matching validate_notebooks.py).
+    `n_errors` counts all code cell error outputs, including `exercise`-only
+    scaffolds; `scaffold_errors` tracks the subset that occurred in
+    `exercise`-only scaffolds. `first_error_cell` is the 1-based index into
+    `nb.cells` (matching validate_notebooks.py).
     """
     n_cells = sum(1 for c in nb.cells if c.cell_type == "code")
     n_errors = 0
@@ -146,13 +140,12 @@ def _collect_cell_errors(nb) -> tuple[int, int, int, str | None, int | None]:
             continue
         for o in c.get("outputs", []) or []:
             if o.get("output_type") == "error":
+                n_errors += 1
                 if _is_exercise_only(c):
                     scaffold_errors += 1
-                else:
-                    n_errors += 1
-                    if first_error is None:
-                        first_error = f"{o.get('ename')}: {(o.get('evalue') or '')[:200]}"
-                        first_error_cell = idx
+                if first_error is None:
+                    first_error = f"{o.get('ename')}: {(o.get('evalue') or '')[:200]}"
+                    first_error_cell = idx
     return n_cells, n_errors, scaffold_errors, first_error, first_error_cell
 
 
@@ -225,6 +218,14 @@ def execute_one(
             first_error_cell = client.last_cell_index + 1
         if n_errors == 0:
             n_errors = 1
+            if (
+                nb is not None
+                and client is not None
+                and client.last_cell_index is not None
+                and 0 <= client.last_cell_index < len(nb.cells)
+                and _is_exercise_only(nb.cells[client.last_cell_index])
+            ):
+                scaffold_errors = max(scaffold_errors, 1)
         if first_error is None:
             ename = getattr(exc, "ename", None)
             evalue = getattr(exc, "evalue", None)
@@ -261,7 +262,7 @@ def execute_one(
 def _record_is_failure(rec: dict) -> bool:
     if rec.get("status") != "ok":
         return True
-    return bool(rec.get("n_errors") or 0)
+    return bool((rec.get("n_errors") or 0) or (rec.get("scaffold_errors") or 0))
 
 
 def _paths_collide(a: Path, b: Path) -> bool:

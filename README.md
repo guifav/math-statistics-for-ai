@@ -80,7 +80,7 @@ Escolha o perfil de instalação:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (31/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
+- Ambiente leve (32/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt
@@ -239,7 +239,7 @@ Os notebooks combinam aula, prática guiada e soluções executáveis. Para evit
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack científico comum (31/58 notebooks, com Jupyter e sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack NLP/Generative AI (`transformers`, `tokenizers`, `peft`), `prophet` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrão (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o índice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack científico comum (32/58 notebooks, com Jupyter e sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack NLP/Generative AI (`transformers`, `tokenizers`, `peft`), `prophet` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrão (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o índice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
 - `.github/workflows/validate.yml` executa a validação leve e a suíte unitária (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licença MIT para o material deste repositório.

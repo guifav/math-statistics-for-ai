@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 
@@ -170,6 +172,21 @@ BLANK_LINE_SPLIT_RE = re.compile(r"(\n[ \t]*\n)")
 # (`/tmp_other`) are allowed.
 ABS_TMP_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_.:/\-])/(?:private/)?tmp(?:/|(?=['\"`\s\)\],;]|$))"
+)
+
+# Rule 20: placeholder comments mentioning `removed` (word boundary, case-
+# insensitive) in non-exercise code cells. Inspected via Python's tokenize
+# module so string literals like `"# removed"` do not false-fire.
+COMMENT_REMOVED_RE = re.compile(r"\bremoved\b", re.IGNORECASE)
+
+# Rule 21: commented-out plotting or statistical distribution calls in
+# non-exercise code cells (e.g. `# ax.plot(...)`, `# # contour = ax.contour(...)`,
+# `# pdf = stats.norm.pdf(...)`, `# axes[0].fill_between(...)`, `# plt.plot(...)`).
+COMMENTED_PLOT_OR_STATS_RE = re.compile(
+    r"^\s*#.*(?:"
+    r"\b(?:ax[A-Za-z0-9_]*|axes\[[^\]]+\]|plt)\.(?:plot|contour|fill_between)"
+    r"|\bstats\.[A-Za-z_]\w*\.(?:pdf|cdf|pmf)"
+    r")\s*\("
 )
 
 
@@ -511,6 +528,121 @@ def _md_looks_like_python(text: str) -> bool:
     return len(hits) >= 2
 
 
+def _find_removed_comment(text: str) -> str | None:
+    """Rule 20(a): detect Python comments containing the word `removed`."""
+    if should_parse_python(text):
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+                if tok.type == tokenize.COMMENT and COMMENT_REMOVED_RE.search(tok.string):
+                    return tok.string.strip()
+            return None
+        except (tokenize.TokenError, IndentationError):
+            pass
+    for line in text.splitlines():
+        if line.lstrip().startswith("#") and COMMENT_REMOVED_RE.search(line):
+            return line.strip()
+    return None
+
+
+def _is_constant_print_only(tree: ast.Module) -> bool:
+    """Rule 20(b): detect code cells whose AST body is only literal-constant print() calls.
+
+    Intentionally does NOT fold ast.BinOp constants or accept f-strings
+    (ast.JoinedStr), keyword arguments, variables, or nested calls, so
+    legitimate diagnostic/summary cells remain allowed.
+    """
+    if not tree.body:
+        return False
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.Expr):
+            return False
+        call = stmt.value
+        if not isinstance(call, ast.Call):
+            return False
+        if not (isinstance(call.func, ast.Name) and call.func.id == "print"):
+            return False
+        if call.keywords:
+            return False
+        if not all(isinstance(arg, ast.Constant) for arg in call.args):
+            return False
+    return True
+
+
+def _find_commented_plot_or_stats(text: str) -> str | None:
+    """Rule 21: detect commented-out plot or scipy.stats calculation lines."""
+    for line in text.splitlines():
+        if COMMENTED_PLOT_OR_STATS_RE.search(line):
+            return line.strip()
+    return None
+
+
+def _find_invalid_forward_methods(tree: ast.Module) -> list[str]:
+    """Rule 22: detect empty, identity, or parameter-ignoring forward() methods."""
+    issues: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name != "forward":
+            continue
+        args = node.args
+        all_pos = list(args.posonlyargs) + list(args.args)
+        if not all_pos or all_pos[0].arg != "self":
+            continue
+        extra_params = (
+            [a.arg for a in all_pos[1:]]
+            + [a.arg for a in args.kwonlyargs]
+            + ([args.vararg.arg] if args.vararg else [])
+            + ([args.kwarg.arg] if args.kwarg else [])
+        )
+        if not extra_params:
+            continue
+
+        body = list(node.body)
+        if (
+            body
+            and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+            and isinstance(body[0].value.value, str)
+        ):
+            body = body[1:]
+
+        if not body or all(
+            isinstance(stmt, ast.Pass)
+            or (
+                isinstance(stmt, ast.Expr)
+                and isinstance(stmt.value, ast.Constant)
+                and stmt.value.value is Ellipsis
+            )
+            for stmt in body
+        ):
+            issues.append(f"line {node.lineno}: empty/pass forward()")
+            continue
+
+        if (
+            len(body) == 1
+            and isinstance(body[0], ast.Return)
+            and isinstance(body[0].value, ast.Name)
+            and body[0].value.id in extra_params
+        ):
+            issues.append(
+                f"line {node.lineno}: identity forward() returning {body[0].value.id!r}"
+            )
+            continue
+
+        used_names = {
+            sub.id
+            for stmt in body
+            for sub in ast.walk(stmt)
+            if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load)
+        }
+        if not (used_names & set(extra_params)):
+            issues.append(
+                f"line {node.lineno}: forward() does not reference input parameters "
+                f"({', '.join(extra_params)})"
+            )
+    return issues
+
+
 def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
     errors: list[str] = []
 
@@ -737,6 +869,11 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 f"{path}: cell {cell_index}: code cell with 'TAREFA DO ALUNO' must be "
                 f"tagged 'exercise' (and never 'solution')"
             )
+        # Rule 23: 'solution' tag must never be applied to markdown cells.
+        if cell_type == "markdown" and "solution" in cell_tags:
+            errors.append(
+                f"{path}: cell {cell_index}: markdown cell must not carry 'solution' tag"
+            )
         if "exercise" not in cell_tags and _has_generic_placeholder(cell_type or "", text):
             errors.append(
                 f"{path}: cell {cell_index}: contains generic placeholder text"
@@ -799,15 +936,45 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 f"{path}: cell {cell_index}: solution cell appears to be empty/stub"
             )
 
+        if "exercise" not in cell_tags:
+            # Rule 20(a): placeholder comment mentioning `removed`.
+            removed_comment = _find_removed_comment(text)
+            if removed_comment:
+                errors.append(
+                    f"{path}: cell {cell_index}: code cell contains 'removed' "
+                    f"placeholder comment (`{removed_comment[:60]}`)"
+                )
+
+            # Rule 21: commented-out plotting or statistical distribution calls.
+            commented_call = _find_commented_plot_or_stats(text)
+            if commented_call:
+                errors.append(
+                    f"{path}: cell {cell_index}: code cell contains commented-out "
+                    f"plot or statistical calculation (`{commented_call[:60]}`)"
+                )
+
         if not should_parse_python(text):
             continue
+        tree: ast.Module | None = None
         try:
-            ast.parse(text)
+            tree = ast.parse(text)
         except SyntaxError as exc:
             errors.append(
                 f"{path}: cell {cell_index}: Python syntax error at line "
                 f"{exc.lineno}: {exc.msg}"
             )
+        if tree is not None and "exercise" not in cell_tags:
+            # Rule 20(b): code cell whose AST body is only literal-constant print() calls.
+            if _is_constant_print_only(tree):
+                errors.append(
+                    f"{path}: cell {cell_index}: code cell contains only constant "
+                    f"print() statements (convert to markdown or implement code)"
+                )
+            # Rule 22: empty, identity, or parameter-ignoring forward() method.
+            for reason in _find_invalid_forward_methods(tree):
+                errors.append(
+                    f"{path}: cell {cell_index}: invalid forward() method ({reason})"
+                )
 
     # Rule 5: exercise-solution completeness.
     errors.extend(_check_exercise_solution_completeness(path, cells))

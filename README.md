@@ -52,7 +52,7 @@ Você não precisa seguir os 58 notebooks em ordem linear. Escolha a trilha mais
 
 Cada notebook abaixo traz o botão **Open in Colab** no catálogo e no próprio cabeçalho. Essa é a forma mais rápida de começar — especialmente nos módulos `00` a `03`, evitando criar ambiente virtual local antes de rodar os primeiros gráficos.
 
-- Os módulos `00` a `05` executam diretamente no runtime padrão do Colab (em `5C_4_finetuning_generativo.ipynb`, rode `!pip install -q peft` caso não esteja pré-instalado).
+- Os módulos `00` a `05` executam diretamente no runtime padrão do Colab (em `5C_4_finetuning_generativo.ipynb`, a primeira célula de código garante `peft>=0.22,<1` automaticamente em sessão limpa no Colab para evitar incompatibilidade com o `torchao` pré-instalado; em sessão reutilizada que já tenha importado `peft` antigo, reinicie o runtime antes de executar).
 - No módulo `06-mlops`, a primeira célula de código de `6_1` (`fastapi`, `httpx`, `skops`), `6_2` (`mlflow`) e `6_4` (`mlflow`) instala automaticamente as dependências extras ao rodar no Colab (`6_3` usa apenas o runtime padrão).
 
 ### Opção 2: Ambiente local (Python 3.11 ou 3.12)

@@ -1557,6 +1557,37 @@ class ValidateCatalogTestCase(unittest.TestCase):
         self._nb(2)["pre_requisitos_origem"] = "palpite"
         self._assert_error("pre_requisitos_origem must be one of")
 
+    def test_invalid_json_catalog(self) -> None:
+        (self.root / "notebooks" / vn.CATALOG_NAME).write_text("{ nao e json", encoding="utf-8")
+        with mock.patch.object(vn, "ROOT", self.root), mock.patch.object(vn, "NOTEBOOK_ROOT", self.root / "notebooks"):
+            errors = vn.validate_catalog(vn.iter_notebooks())
+        self.assertTrue(any("invalid JSON" in e for e in errors), errors)
+
+    def test_modulos_and_notebooks_containers(self) -> None:
+        base = json.dumps(self.catalog)
+        for bad in ([], {}, "00"):
+            self.catalog["modulos"] = bad
+            self._assert_error("modulos must be a non-empty list")
+        self.catalog = json.loads(base)
+        self.catalog["modulos"].append("06")
+        self._assert_error("modulos[5]: must be an object")
+        self.catalog = json.loads(base)
+        self.catalog["notebooks"] = {"arquivo": "x"}
+        self._assert_error("notebooks must be a list")
+
+    def test_module_missing_required_key(self) -> None:
+        del self.catalog["modulos"][1]["titulo"]
+        self._assert_error("modulos[1]: keys must be")
+
+    def test_tempo_with_extra_element(self) -> None:
+        self._nb(1)["tempo_estimado_horas"] = [8, 10, 12]
+        self._assert_error("tempo_estimado_horas must be [min, max] integers")
+
+    def test_prerequisite_element_types(self) -> None:
+        for bad in ([1], ["0_1_a", None], [["0_1_a"]]):
+            self._nb(1)["pre_requisitos"] = bad
+            self._assert_error("pre_requisitos must be a list of strings")
+
     def test_module_prerequisite_before_is_accepted(self) -> None:
         self._nb(3)["pre_requisitos"] = ["00", "01", "0_1_a"]
         self.assertEqual(self._errors(), [])

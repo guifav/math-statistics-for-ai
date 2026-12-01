@@ -121,6 +121,7 @@
       ],
       "tempo_origem": "notebook",
       "pre_requisitos": [
+        "0_1_pre_calculo_funcoes_ml_parte2",
         "0_2_algebra_linear_vetores",
         "0_3_algebra_linear_matrizes"
       ],
@@ -135,6 +136,7 @@
       ],
       "tempo_origem": "notebook",
       "pre_requisitos": [
+        "0_1_pre_calculo_funcoes_ml_parte2",
         "0_4_calculo_derivadas"
       ],
       "pre_requisitos_origem": "notebook"
@@ -163,6 +165,8 @@
       "tempo_origem": "notebook",
       "pre_requisitos": [
         "0_3_algebra_linear_matrizes",
+        "0_4_calculo_derivadas",
+        "0_5_calculo_integrais_series",
         "0_6_probabilidade_fundamentos"
       ],
       "pre_requisitos_origem": "notebook"
@@ -685,9 +689,9 @@
       ],
       "tempo_origem": "estimativa",
       "pre_requisitos": [
-        "04"
+        "4_1_fundamentos_redes_neurais"
       ],
-      "pre_requisitos_origem": "trilha"
+      "pre_requisitos_origem": "conexoes"
     },
     {
       "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_2_vaes.ipynb",
@@ -840,6 +844,8 @@
         "4_3_treinamento_deep",
         "5A_1_cnn_fundamentos",
         "5B_3_rnn_lstm_nlp",
+        "5D_1_series_temporais_fundamentos",
+        "5D_2_arima_prophet",
         "5D_3_ml_series_temporais_parte2"
       ],
       "pre_requisitos_origem": "conexoes"

@@ -1599,6 +1599,23 @@ class ValidateCatalogTestCase(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "validate_catalog did not terminate with a self-referencing modulo_pai")
         self.assertTrue(any("modulo_pai '00' must be a module listed before it" in e for e in result[0]), result)
 
+    def test_module_prerequisite_from_own_unfinished_module(self) -> None:
+        self._nb(1)["pre_requisitos"] = ["00"]
+        self._assert_error("pre-requisite module 00 must be entirely before this notebook")
+
+    def test_declared_tempo_ignores_code_cells(self) -> None:
+        cells = [
+            _md_cell(f"{vn.HEADER_MARKER}\n# Aula", cell_id="h0"),
+            _code_cell('nota = "**Tempo estimado:** 5 horas"', cell_id="c1"),
+        ]
+        path = Path(self._tmpdir.name) / "t.ipynb"
+        path.write_text(json.dumps(_base_notebook(cells)), encoding="utf-8")
+        self.assertIsNone(vn.declared_tempo(path))
+
+    def test_module_folder_outside_notebooks(self) -> None:
+        self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": "."})
+        self._assert_error("pasta '.' is not a directory under notebooks/")
+
     def test_module_prerequisite_before_is_accepted(self) -> None:
         self._nb(3)["pre_requisitos"] = ["00", "01", "0_1_a"]
         self.assertEqual(self._errors(), [])

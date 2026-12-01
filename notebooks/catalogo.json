@@ -552,6 +552,7 @@
       ],
       "tempo_origem": "estimativa",
       "pre_requisitos": [
+        "3_1_classificacao_completa",
         "5A_1_cnn_fundamentos",
         "5A_2_classificacao_imagens"
       ],

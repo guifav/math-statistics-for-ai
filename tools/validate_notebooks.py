@@ -1724,6 +1724,197 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
     return errors
 
 
+CATALOG_NAME = "catalogo.json"
+CATALOG_TOP_KEYS = {"versao", "modulos", "notebooks"}
+CATALOG_MODULE_KEYS = {"id", "titulo", "pasta"}
+CATALOG_MODULE_OPTIONAL_KEYS = {"modulo_pai"}
+CATALOG_NOTEBOOK_KEYS = {
+    "arquivo",
+    "modulo",
+    "tempo_estimado_horas",
+    "tempo_origem",
+    "pre_requisitos",
+    "pre_requisitos_origem",
+}
+CATALOG_MODULE_ID_RE = re.compile(r"^0[0-9][A-Z]?$")
+CATALOG_TEMPO_ORIGENS = {"notebook", "estimativa"}
+CATALOG_PRE_ORIGENS = {"notebook", "conexoes", "trilha", "sequencia"}
+CATALOG_TEMPO_MAX_HORAS = 40
+CATALOG_HEADER_CELLS = 8
+# Tempo declarado no cabeçalho, nas grafias em uso: "**Tempo estimado:** 3–4 horas",
+# "**Tempo estimado**: 10-12h", "**Tempo**: 12-14h", "**Tempo de Estudo:** 8-10 horas", "**Tempo estimado:** 12 horas".
+HEADER_TEMPO_RE = re.compile(
+    r"(?i)\*\*tempo(?: estimado| de estudo)?(?::\*\*|\*\*\s*:)\s*(\d+)\s*(?:[\u2013-]\s*(\d+))?\s*(?:h\b|horas)"
+)
+
+
+def declared_tempo(path: Path) -> list[int] | None:
+    """Faixa de horas declarada no cabeçalho do notebook (primeiras células markdown), ou None."""
+    try:
+        nb = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    cells = nb.get("cells", [])[:CATALOG_HEADER_CELLS]
+    head = "\n".join(source_text(c) for c in cells if c.get("cell_type") == "markdown")
+    match = HEADER_TEMPO_RE.search(head)
+    if not match:
+        return None
+    low = int(match.group(1))
+    return [low, int(match.group(2) or low)]
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def validate_catalog(notebooks: list[Path]) -> list[str]:
+    """Confere notebooks/catalogo.json contra os arquivos e os cabeçalhos dos notebooks.
+
+    A ordem da lista `notebooks` é a ordem de estudo (anterior/próximo). Cada pré-requisito
+    aponta para um notebook (pelo nome do arquivo sem extensão) ou um módulo inteiro que vem antes.
+    """
+    path = NOTEBOOK_ROOT / CATALOG_NAME
+    where = f"notebooks/{CATALOG_NAME}"
+    if not path.is_file():
+        return [f"{where}: catalog not found; every notebook must be listed there"]
+    try:
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # pragma: no cover - error string is the behavior
+        return [f"{where}: invalid JSON: {exc}"]
+    if not isinstance(catalog, dict) or set(catalog) != CATALOG_TOP_KEYS:
+        return [f"{where}: top-level keys must be exactly {sorted(CATALOG_TOP_KEYS)}"]
+    errors: list[str] = []
+    if catalog["versao"] != 1 or not _is_int(catalog["versao"]):
+        errors.append(f"{where}: versao must be 1")
+
+    modules = catalog["modulos"]
+    if not isinstance(modules, list) or not modules:
+        return errors + [f"{where}: modulos must be a non-empty list"]
+    module_order: dict[str, int] = {}
+    module_dirs: dict[str, str] = {}
+    for index, module in enumerate(modules):
+        label = f"{where}: modulos[{index}]"
+        if not isinstance(module, dict):
+            errors.append(f"{label}: must be an object")
+            continue
+        keys = set(module)
+        if not CATALOG_MODULE_KEYS <= keys or keys - CATALOG_MODULE_KEYS - CATALOG_MODULE_OPTIONAL_KEYS:
+            errors.append(f"{label}: keys must be {sorted(CATALOG_MODULE_KEYS)} plus optional modulo_pai")
+            continue
+        module_id = module["id"]
+        if not isinstance(module_id, str) or not CATALOG_MODULE_ID_RE.match(module_id):
+            errors.append(f"{label}: invalid module id {module_id!r}")
+            continue
+        if module_id in module_order:
+            errors.append(f"{label}: duplicate module id {module_id}")
+            continue
+        if not isinstance(module["titulo"], str) or not module["titulo"].strip():
+            errors.append(f"{label}: titulo must be a non-empty string")
+        folder = module["pasta"]
+        if not isinstance(folder, str) or not folder.startswith("notebooks/") or not (ROOT / folder).is_dir():
+            errors.append(f"{label}: pasta {folder!r} is not a directory under notebooks/")
+        parent = module.get("modulo_pai")
+        if parent is not None and parent not in module_order:
+            errors.append(f"{label}: modulo_pai {parent!r} must be a module listed before it")
+        module_order[module_id] = index
+        module_dirs[module_id] = folder if isinstance(folder, str) else ""
+
+    entries = catalog["notebooks"]
+    if not isinstance(entries, list):
+        return errors + [f"{where}: notebooks must be a list"]
+
+    expected = {p.relative_to(ROOT).as_posix(): p for p in notebooks}
+    seen: dict[str, int] = {}
+    stems_before: set[str] = set()
+    module_last_seen: dict[str, int] = {}
+    last_module_rank = -1
+    valid_entries: list[tuple[int, dict]] = []
+    for index, entry in enumerate(entries):
+        label = f"{where}: notebooks[{index}]"
+        if not isinstance(entry, dict) or set(entry) != CATALOG_NOTEBOOK_KEYS:
+            errors.append(f"{label}: keys must be exactly {sorted(CATALOG_NOTEBOOK_KEYS)}")
+            continue
+        rel = entry["arquivo"]
+        if not isinstance(rel, str) or rel not in expected:
+            errors.append(f"{label}: arquivo {rel!r} is not a notebook of the repository")
+            continue
+        if rel in seen:
+            errors.append(f"{label}: arquivo {rel} listed twice")
+            continue
+        seen[rel] = index
+        label = f"{where}: {rel}"
+        module_id = entry["modulo"]
+        if module_id not in module_order:
+            errors.append(f"{label}: unknown modulo {module_id!r}")
+        else:
+            if Path(rel).parent.as_posix() != module_dirs[module_id]:
+                errors.append(f"{label}: modulo {module_id} has pasta {module_dirs[module_id]}, not the notebook folder")
+            rank = module_order[module_id]
+            if rank < last_module_rank:
+                errors.append(f"{label}: modulo {module_id} out of order (notebooks follow the order of modulos)")
+            last_module_rank = max(last_module_rank, rank)
+        valid_entries.append((index, entry))
+
+    missing = sorted(set(expected) - set(seen))
+    for rel in missing:
+        errors.append(f"{where}: notebook {rel} is missing from the catalog")
+
+    # Último índice de cada módulo (um submódulo também conta para o módulo pai).
+    parents = {m["id"]: m.get("modulo_pai") for m in modules if isinstance(m, dict) and isinstance(m.get("id"), str)}
+    for index, entry in valid_entries:
+        module_id = entry["modulo"]
+        while module_id:
+            module_last_seen[module_id] = index
+            module_id = parents.get(module_id)
+
+    for index, entry in valid_entries:
+        rel = entry["arquivo"]
+        label = f"{where}: {rel}"
+        stem = Path(rel).stem
+
+        tempo = entry["tempo_estimado_horas"]
+        tempo_ok = (
+            isinstance(tempo, list)
+            and len(tempo) == 2
+            and all(_is_int(v) for v in tempo)
+            and 1 <= tempo[0] <= tempo[1] <= CATALOG_TEMPO_MAX_HORAS
+        )
+        if not tempo_ok:
+            errors.append(f"{label}: tempo_estimado_horas must be [min, max] integers with 1 <= min <= max <= {CATALOG_TEMPO_MAX_HORAS}")
+        origem = entry["tempo_origem"]
+        if origem not in CATALOG_TEMPO_ORIGENS:
+            errors.append(f"{label}: tempo_origem must be one of {sorted(CATALOG_TEMPO_ORIGENS)}")
+        else:
+            declared = declared_tempo(expected[rel])
+            if declared is not None and origem != "notebook":
+                errors.append(f"{label}: the notebook header declares {declared[0]}-{declared[1]} h, so tempo_origem must be notebook")
+            elif declared is None and origem == "notebook":
+                errors.append(f"{label}: tempo_origem is notebook but the header declares no time")
+            elif declared is not None and tempo_ok and tempo != declared:
+                errors.append(f"{label}: tempo_estimado_horas {tempo} differs from the header ({declared[0]}-{declared[1]} h)")
+
+        if entry["pre_requisitos_origem"] not in CATALOG_PRE_ORIGENS:
+            errors.append(f"{label}: pre_requisitos_origem must be one of {sorted(CATALOG_PRE_ORIGENS)}")
+        prereqs = entry["pre_requisitos"]
+        if not isinstance(prereqs, list) or not all(isinstance(p, str) for p in prereqs):
+            errors.append(f"{label}: pre_requisitos must be a list of strings")
+        else:
+            if len(set(prereqs)) != len(prereqs):
+                errors.append(f"{label}: duplicate pre_requisitos")
+            for prereq in prereqs:
+                if prereq == stem:
+                    errors.append(f"{label}: lists itself as pre-requisite")
+                elif prereq in module_order:
+                    last = module_last_seen.get(prereq)
+                    if last is None or last >= index:
+                        errors.append(f"{label}: pre-requisite module {prereq} must be entirely before this notebook")
+                elif prereq not in stems_before:
+                    errors.append(f"{label}: pre-requisite {prereq!r} is not a notebook listed before this one")
+        stems_before.add(stem)
+
+    return errors
+
+
 def validate_repository() -> list[str]:
     errors: list[str] = []
     notebooks = iter_notebooks()
@@ -1738,6 +1929,9 @@ def validate_repository() -> list[str]:
 
     for path in notebooks:
         errors.extend(validate_notebook(path, notebook_names))
+
+    if notebooks:
+        errors.extend(validate_catalog(notebooks))
 
     allowed_root_entries = {
         "README.md",

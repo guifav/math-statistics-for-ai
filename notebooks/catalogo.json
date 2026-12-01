@@ -1,0 +1,909 @@
+{
+  "versao": 1,
+  "modulos": [
+    {
+      "id": "00",
+      "titulo": "Matemática",
+      "pasta": "notebooks/00-matematica"
+    },
+    {
+      "id": "01",
+      "titulo": "Estatística",
+      "pasta": "notebooks/01-estatistica"
+    },
+    {
+      "id": "02",
+      "titulo": "Data Science",
+      "pasta": "notebooks/02-data-science"
+    },
+    {
+      "id": "03",
+      "titulo": "Machine Learning",
+      "pasta": "notebooks/03-machine-learning"
+    },
+    {
+      "id": "04",
+      "titulo": "Deep Learning",
+      "pasta": "notebooks/04-deep-learning"
+    },
+    {
+      "id": "05",
+      "titulo": "Domínios Aplicados",
+      "pasta": "notebooks/05-dominios-aplicados"
+    },
+    {
+      "id": "05A",
+      "titulo": "Computer Vision",
+      "pasta": "notebooks/05-dominios-aplicados/05A-computer-vision",
+      "modulo_pai": "05"
+    },
+    {
+      "id": "05B",
+      "titulo": "NLP",
+      "pasta": "notebooks/05-dominios-aplicados/05B-nlp",
+      "modulo_pai": "05"
+    },
+    {
+      "id": "05C",
+      "titulo": "Generative AI",
+      "pasta": "notebooks/05-dominios-aplicados/05C-generative-ai",
+      "modulo_pai": "05"
+    },
+    {
+      "id": "05D",
+      "titulo": "Séries Temporais",
+      "pasta": "notebooks/05-dominios-aplicados/05D-series-temporais",
+      "modulo_pai": "05"
+    },
+    {
+      "id": "06",
+      "titulo": "MLOps",
+      "pasta": "notebooks/06-mlops"
+    }
+  ],
+  "notebooks": [
+    {
+      "arquivo": "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        3,
+        4
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte2.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        3,
+        4
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_1_pre_calculo_funcoes_ml_parte1"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_2_algebra_linear_vetores.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_1_pre_calculo_funcoes_ml_parte2"
+      ],
+      "pre_requisitos_origem": "sequencia"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_3_algebra_linear_matrizes.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        12,
+        14
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_2_algebra_linear_vetores"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_4_calculo_derivadas.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_2_algebra_linear_vetores",
+        "0_3_algebra_linear_matrizes"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_4_calculo_derivadas"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_6_probabilidade_fundamentos.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_1_pre_calculo_funcoes_ml_parte2",
+        "0_5_calculo_integrais_series"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_7_probabilidade_avancada.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_3_algebra_linear_matrizes",
+        "0_6_probabilidade_fundamentos"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/00-matematica/0_8_otimizacao_ml.ipynb",
+      "modulo": "00",
+      "tempo_estimado_horas": [
+        12,
+        14
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_4_calculo_derivadas",
+        "0_5_calculo_integrais_series",
+        "0_6_probabilidade_fundamentos",
+        "0_7_probabilidade_avancada"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/01-estatistica/1_1_estatistica_descritiva.ipynb",
+      "modulo": "01",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_6_probabilidade_fundamentos",
+        "0_8_otimizacao_ml"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/01-estatistica/1_2_estatistica_inferencial.ipynb",
+      "modulo": "01",
+      "tempo_estimado_horas": [
+        12,
+        14
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_5_calculo_integrais_series",
+        "0_6_probabilidade_fundamentos",
+        "0_7_probabilidade_avancada",
+        "1_1_estatistica_descritiva"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/01-estatistica/1_3_estatistica_bayesiana.ipynb",
+      "modulo": "01",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_6_probabilidade_fundamentos",
+        "0_7_probabilidade_avancada",
+        "1_2_estatistica_inferencial"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/01-estatistica/1_4_regressao_estatistica.ipynb",
+      "modulo": "01",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_3_algebra_linear_matrizes",
+        "0_4_calculo_derivadas",
+        "1_1_estatistica_descritiva",
+        "1_2_estatistica_inferencial",
+        "1_3_estatistica_bayesiana"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/01-estatistica/1_5_design_experimentos.ipynb",
+      "modulo": "01",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "1_2_estatistica_inferencial",
+        "1_3_estatistica_bayesiana",
+        "1_4_regressao_estatistica"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/02-data-science/2_1_python_data_science.ipynb",
+      "modulo": "02",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "1_1_estatistica_descritiva"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/02-data-science/2_2_eda_completa.ipynb",
+      "modulo": "02",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "1_1_estatistica_descritiva",
+        "2_1_python_data_science"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/02-data-science/2_3_sql_e_apis.ipynb",
+      "modulo": "02",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "2_1_python_data_science",
+        "2_2_eda_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/02-data-science/2_4_acesso_banco_dados.ipynb",
+      "modulo": "02",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "2_1_python_data_science",
+        "2_2_eda_completa",
+        "2_3_sql_e_apis"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_0_tutorial_from_scratch.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "02"
+      ],
+      "pre_requisitos_origem": "trilha"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_1_classificacao_completa.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        12,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_2_algebra_linear_vetores",
+        "0_3_algebra_linear_matrizes",
+        "0_8_otimizacao_ml",
+        "2_1_python_data_science",
+        "2_2_eda_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_2_regressao_modelos.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        10,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "1_4_regressao_estatistica",
+        "2_2_eda_completa",
+        "3_0_tutorial_from_scratch",
+        "3_1_classificacao_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        12,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "3_1_classificacao_completa",
+        "3_2_regressao_modelos"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_4_svm_kernel.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        10,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_2_algebra_linear_vetores",
+        "0_4_calculo_derivadas",
+        "3_1_classificacao_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_5_clustering.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        10,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_2_algebra_linear_vetores",
+        "2_2_eda_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb",
+      "modulo": "03",
+      "tempo_estimado_horas": [
+        10,
+        10
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_2_algebra_linear_vetores",
+        "0_3_algebra_linear_matrizes",
+        "0_4_calculo_derivadas",
+        "3_5_clustering"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/04-deep-learning/4_1_fundamentos_redes_neurais.ipynb",
+      "modulo": "04",
+      "tempo_estimado_horas": [
+        12,
+        12
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "0_4_calculo_derivadas",
+        "0_6_probabilidade_fundamentos",
+        "3_1_classificacao_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/04-deep-learning/4_2_arquiteturas_deep.ipynb",
+      "modulo": "04",
+      "tempo_estimado_horas": [
+        14,
+        14
+      ],
+      "tempo_origem": "notebook",
+      "pre_requisitos": [
+        "4_1_fundamentos_redes_neurais"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/04-deep-learning/4_3_treinamento_deep.ipynb",
+      "modulo": "04",
+      "tempo_estimado_horas": [
+        12,
+        14
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_8_otimizacao_ml",
+        "4_1_fundamentos_redes_neurais",
+        "4_2_arquiteturas_deep"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/04-deep-learning/4_4_transfer_learning.ipynb",
+      "modulo": "04",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "4_1_fundamentos_redes_neurais",
+        "4_2_arquiteturas_deep",
+        "4_3_treinamento_deep"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb",
+      "modulo": "04",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_3_algebra_linear_matrizes",
+        "4_3_treinamento_deep",
+        "4_4_transfer_learning"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/04-deep-learning/4_6_otimizacao_python.ipynb",
+      "modulo": "04",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "2_1_python_data_science",
+        "4_5_aceleracao_hardware"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_1_cnn_fundamentos.ipynb",
+      "modulo": "05A",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "4_1_fundamentos_redes_neurais",
+        "4_2_arquiteturas_deep",
+        "4_3_treinamento_deep"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb",
+      "modulo": "05A",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "4_3_treinamento_deep",
+        "4_4_transfer_learning",
+        "5A_1_cnn_fundamentos"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_3_deteccao_objetos.ipynb",
+      "modulo": "05A",
+      "tempo_estimado_horas": [
+        16,
+        18
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5A_1_cnn_fundamentos",
+        "5A_2_classificacao_imagens"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_4_segmentacao.ipynb",
+      "modulo": "05A",
+      "tempo_estimado_horas": [
+        10,
+        12
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5A_1_cnn_fundamentos",
+        "5A_3_deteccao_objetos"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb",
+      "modulo": "05A",
+      "tempo_estimado_horas": [
+        12,
+        14
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5A_1_cnn_fundamentos",
+        "5A_2_classificacao_imagens"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_1_nlp_classico.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "02",
+        "03"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_2_word_embeddings.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5B_1_nlp_classico"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_3_rnn_lstm_nlp.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_4_calculo_derivadas",
+        "4_1_fundamentos_redes_neurais",
+        "5B_1_nlp_classico",
+        "5B_2_word_embeddings"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_4_transformers_bert.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5B_2_word_embeddings",
+        "5B_3_rnn_lstm_nlp"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5B_4_transformers_bert"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte1.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        4,
+        6
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5B_5_large_language_models"
+      ],
+      "pre_requisitos_origem": "sequencia"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05B-nlp/5B_6_rag_aplicacoes_llm_parte2.ipynb",
+      "modulo": "05B",
+      "tempo_estimado_horas": [
+        12,
+        14
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5B_6_rag_aplicacoes_llm_parte1"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_1_gans.ipynb",
+      "modulo": "05C",
+      "tempo_estimado_horas": [
+        4,
+        6
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "04"
+      ],
+      "pre_requisitos_origem": "trilha"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_2_vaes.ipynb",
+      "modulo": "05C",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_4_calculo_derivadas",
+        "0_7_probabilidade_avancada",
+        "3_6_reducao_dimensionalidade",
+        "4_1_fundamentos_redes_neurais",
+        "5C_1_gans"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte1.ipynb",
+      "modulo": "05C",
+      "tempo_estimado_horas": [
+        4,
+        6
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5C_2_vaes"
+      ],
+      "pre_requisitos_origem": "sequencia"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_3_diffusion_models_parte2.ipynb",
+      "modulo": "05C",
+      "tempo_estimado_horas": [
+        2,
+        4
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5C_3_diffusion_models_parte1"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb",
+      "modulo": "05C",
+      "tempo_estimado_horas": [
+        4,
+        6
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_3_algebra_linear_matrizes",
+        "0_8_otimizacao_ml",
+        "4_4_transfer_learning",
+        "5B_4_transformers_bert",
+        "5B_5_large_language_models",
+        "5C_1_gans",
+        "5C_2_vaes",
+        "5C_3_diffusion_models_parte1"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05C-generative-ai/5C_5_multimodal_ai.ipynb",
+      "modulo": "05C",
+      "tempo_estimado_horas": [
+        4,
+        6
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5A_1_cnn_fundamentos",
+        "5B_2_word_embeddings",
+        "5B_4_transformers_bert",
+        "5C_2_vaes",
+        "5C_3_diffusion_models_parte1",
+        "5C_4_finetuning_generativo"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_1_series_temporais_fundamentos.ipynb",
+      "modulo": "05D",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "1_2_estatistica_inferencial",
+        "1_4_regressao_estatistica"
+      ],
+      "pre_requisitos_origem": "trilha"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb",
+      "modulo": "05D",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5D_1_series_temporais_fundamentos"
+      ],
+      "pre_requisitos_origem": "sequencia"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte1.ipynb",
+      "modulo": "05D",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "03",
+        "5D_1_series_temporais_fundamentos"
+      ],
+      "pre_requisitos_origem": "trilha"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_3_ml_series_temporais_parte2.ipynb",
+      "modulo": "05D",
+      "tempo_estimado_horas": [
+        2,
+        4
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "5D_3_ml_series_temporais_parte1"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb",
+      "modulo": "05D",
+      "tempo_estimado_horas": [
+        14,
+        16
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_4_calculo_derivadas",
+        "0_8_otimizacao_ml",
+        "1_2_estatistica_inferencial",
+        "4_1_fundamentos_redes_neurais",
+        "4_3_treinamento_deep",
+        "5A_1_cnn_fundamentos",
+        "5B_3_rnn_lstm_nlp",
+        "5D_3_ml_series_temporais_parte2"
+      ],
+      "pre_requisitos_origem": "conexoes"
+    },
+    {
+      "arquivo": "notebooks/06-mlops/6_1_deploy_modelos.ipynb",
+      "modulo": "06",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "2_1_python_data_science",
+        "2_3_sql_e_apis",
+        "3_1_classificacao_completa"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/06-mlops/6_2_mlflow_tracking.ipynb",
+      "modulo": "06",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_8_otimizacao_ml",
+        "3_1_classificacao_completa",
+        "6_1_deploy_modelos"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/06-mlops/6_3_monitoramento_drift.ipynb",
+      "modulo": "06",
+      "tempo_estimado_horas": [
+        6,
+        8
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "0_6_probabilidade_fundamentos",
+        "1_2_estatistica_inferencial",
+        "3_1_classificacao_completa",
+        "6_1_deploy_modelos"
+      ],
+      "pre_requisitos_origem": "notebook"
+    },
+    {
+      "arquivo": "notebooks/06-mlops/6_4_pipelines_automatizados.ipynb",
+      "modulo": "06",
+      "tempo_estimado_horas": [
+        8,
+        10
+      ],
+      "tempo_origem": "estimativa",
+      "pre_requisitos": [
+        "6_1_deploy_modelos",
+        "6_2_mlflow_tracking",
+        "6_3_monitoramento_drift"
+      ],
+      "pre_requisitos_origem": "notebook"
+    }
+  ]
+}

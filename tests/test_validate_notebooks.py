@@ -1588,6 +1588,17 @@ class ValidateCatalogTestCase(unittest.TestCase):
             self._nb(1)["pre_requisitos"] = bad
             self._assert_error("pre_requisitos must be a list of strings")
 
+    def test_self_referencing_module_parent_terminates(self) -> None:
+        import threading
+
+        self.catalog["modulos"][0]["modulo_pai"] = "00"
+        result: list = []
+        worker = threading.Thread(target=lambda: result.append(self._errors()), daemon=True)
+        worker.start()
+        worker.join(timeout=10)
+        self.assertFalse(worker.is_alive(), "validate_catalog did not terminate with a self-referencing modulo_pai")
+        self.assertTrue(any("modulo_pai '00' must be a module listed before it" in e for e in result[0]), result)
+
     def test_module_prerequisite_before_is_accepted(self) -> None:
         self._nb(3)["pre_requisitos"] = ["00", "01", "0_1_a"]
         self.assertEqual(self._errors(), [])

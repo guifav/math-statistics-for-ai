@@ -197,6 +197,7 @@
       "tempo_origem": "notebook",
       "pre_requisitos": [
         "0_6_probabilidade_fundamentos",
+        "0_7_probabilidade_avancada",
         "0_8_otimizacao_ml"
       ],
       "pre_requisitos_origem": "notebook"

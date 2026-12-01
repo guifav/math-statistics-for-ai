@@ -1863,7 +1863,9 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
     parents = {m["id"]: m.get("modulo_pai") for m in modules if isinstance(m, dict) and isinstance(m.get("id"), str)}
     for index, entry in valid_entries:
         module_id = entry["modulo"]
-        while module_id:
+        visited: set[str] = set()
+        while module_id and module_id not in visited:  # modulo_pai inválido (ciclo) já foi reportado acima
+            visited.add(module_id)
             module_last_seen[module_id] = index
             module_id = parents.get(module_id)
 

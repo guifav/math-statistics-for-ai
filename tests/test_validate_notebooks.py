@@ -90,6 +90,25 @@ def _base_notebook(
     }
 
 
+def _write_min_catalog(root: Path, arquivos: list[str]) -> None:
+    catalog = {
+        "versao": 1,
+        "modulos": [{"id": "00", "titulo": "Matemática", "pasta": "notebooks/00-matematica"}],
+        "notebooks": [
+            {
+                "arquivo": rel,
+                "modulo": "00",
+                "tempo_estimado_horas": [2, 4],
+                "tempo_origem": "estimativa",
+                "pre_requisitos": [],
+                "pre_requisitos_origem": "sequencia",
+            }
+            for rel in arquivos
+        ],
+    }
+    (root / "notebooks" / vn.CATALOG_NAME).write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
+
+
 class ValidateNotebooksTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmpdir = tempfile.TemporaryDirectory()
@@ -1320,6 +1339,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         (fake_root / "NOTES.md").write_text("# Extra doc\n", encoding="utf-8")
         (fake_root / "scratch.txt").write_text("extra\n", encoding="utf-8")
         (fake_root / "loose.ipynb").write_text(json.dumps(_base_notebook()), encoding="utf-8")
+        _write_min_catalog(fake_root, ["notebooks/00-matematica/0_1_ok.ipynb"])
 
         with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
             errors = vn.validate_repository()
@@ -1335,9 +1355,301 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         (fake_root / "tests").mkdir()
         (fake_root / "README.md").write_text("# OK\n", encoding="utf-8")
         (nb_dir / "0_1_ok.ipynb").write_text(json.dumps(_base_notebook()), encoding="utf-8")
+        _write_min_catalog(fake_root, ["notebooks/00-matematica/0_1_ok.ipynb"])
 
         with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
             self.assertEqual(vn.validate_repository(), [])
+
+    def test_validate_repository_requires_catalog(self) -> None:
+        fake_root = self.tmpdir / "repo_sem_catalogo"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        nb_dir.mkdir(parents=True)
+        (nb_dir / "0_1_ok.ipynb").write_text(json.dumps(_base_notebook()), encoding="utf-8")
+
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
+            errors = vn.validate_repository()
+        self.assertTrue(any("catalog not found" in e for e in errors), errors)
+
+
+def _nb_with_header(extra_header: str = "") -> dict:
+    header = _md_cell(f"{vn.HEADER_MARKER}\n# Aula Exemplo\n\nResumo do conteudo.", cell_id="header-0")
+    cells = [header]
+    if extra_header:
+        cells.append(_md_cell(extra_header, cell_id="md-tempo"))
+    cells.append(_code_cell("x = 1 + 1\nprint(x)", cell_id="code-1", execution_count=1))
+    return _base_notebook(cells)
+
+
+class ValidateCatalogTestCase(unittest.TestCase):
+    """notebooks/catalogo.json: cada regra tem a sua mensagem e o seu teste."""
+
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmpdir.name) / "repo"
+        for folder in ("00-matematica", "01-estatistica", "05-dominios-aplicados/05A-cv", "06-mlops"):
+            (self.root / "notebooks" / folder).mkdir(parents=True)
+        self.files = {
+            "notebooks/00-matematica/0_1_a.ipynb": _nb_with_header("**Tempo estimado:** 3\u20134 horas"),
+            "notebooks/00-matematica/0_2_b.ipynb": _nb_with_header(),
+            "notebooks/01-estatistica/1_1_c.ipynb": _nb_with_header("**Pré-requisitos**: 0.2 | **Tempo estimado**: 10-12h"),
+            "notebooks/05-dominios-aplicados/05A-cv/5A_1_d.ipynb": _nb_with_header(),
+            "notebooks/06-mlops/6_1_e.ipynb": _nb_with_header(),
+        }
+        for rel, nb in self.files.items():
+            (self.root / rel).write_text(json.dumps(nb, ensure_ascii=False), encoding="utf-8")
+        self.catalog = {
+            "versao": 1,
+            "modulos": [
+                {"id": "00", "titulo": "Matemática", "pasta": "notebooks/00-matematica"},
+                {"id": "01", "titulo": "Estatística", "pasta": "notebooks/01-estatistica"},
+                {"id": "05", "titulo": "Domínios", "pasta": "notebooks/05-dominios-aplicados"},
+                {"id": "05A", "titulo": "Visão", "pasta": "notebooks/05-dominios-aplicados/05A-cv", "modulo_pai": "05"},
+                {"id": "06", "titulo": "MLOps", "pasta": "notebooks/06-mlops"},
+            ],
+            "notebooks": [
+                {"arquivo": "notebooks/00-matematica/0_1_a.ipynb", "modulo": "00", "tempo_estimado_horas": [3, 4],
+                 "tempo_origem": "notebook", "pre_requisitos": [], "pre_requisitos_origem": "notebook"},
+                {"arquivo": "notebooks/00-matematica/0_2_b.ipynb", "modulo": "00", "tempo_estimado_horas": [8, 10],
+                 "tempo_origem": "estimativa", "pre_requisitos": ["0_1_a"], "pre_requisitos_origem": "sequencia"},
+                {"arquivo": "notebooks/01-estatistica/1_1_c.ipynb", "modulo": "01", "tempo_estimado_horas": [10, 12],
+                 "tempo_origem": "notebook", "pre_requisitos": ["0_2_b"], "pre_requisitos_origem": "notebook"},
+                {"arquivo": "notebooks/05-dominios-aplicados/05A-cv/5A_1_d.ipynb", "modulo": "05A",
+                 "tempo_estimado_horas": [6, 8], "tempo_origem": "estimativa", "pre_requisitos": ["00", "1_1_c"],
+                 "pre_requisitos_origem": "trilha"},
+                # "05" não tem notebook na própria pasta: conta pelos submódulos (modulo_pai).
+                {"arquivo": "notebooks/06-mlops/6_1_e.ipynb", "modulo": "06", "tempo_estimado_horas": [4, 6],
+                 "tempo_origem": "estimativa", "pre_requisitos": ["05", "05A"], "pre_requisitos_origem": "trilha"},
+            ],
+        }
+
+    def tearDown(self) -> None:
+        self._tmpdir.cleanup()
+
+    def _errors(self) -> list[str]:
+        (self.root / "notebooks" / vn.CATALOG_NAME).write_text(json.dumps(self.catalog, ensure_ascii=False), encoding="utf-8")
+        with mock.patch.object(vn, "ROOT", self.root), mock.patch.object(vn, "NOTEBOOK_ROOT", self.root / "notebooks"):
+            return vn.validate_catalog(vn.iter_notebooks())
+
+    def _assert_error(self, fragment: str) -> None:
+        errors = self._errors()
+        self.assertTrue(any(fragment in e for e in errors), f"{fragment!r} not in {errors}")
+
+    def _nb(self, index: int) -> dict:
+        return self.catalog["notebooks"][index]
+
+    def test_valid_catalog_passes(self) -> None:
+        self.assertEqual(self._errors(), [])
+
+    def test_real_catalog_lists_every_notebook_once(self) -> None:
+        catalog = json.loads((REPO_ROOT / "notebooks" / vn.CATALOG_NAME).read_text(encoding="utf-8"))
+        listed = [n["arquivo"] for n in catalog["notebooks"]]
+        real = sorted(p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "notebooks").rglob("*.ipynb"))
+        self.assertEqual(sorted(listed), real)
+        self.assertEqual(len(listed), len(set(listed)))
+
+    def test_missing_catalog(self) -> None:
+        with mock.patch.object(vn, "ROOT", self.root), mock.patch.object(vn, "NOTEBOOK_ROOT", self.root / "notebooks"):
+            errors = vn.validate_catalog(vn.iter_notebooks())
+        self.assertTrue(any("catalog not found" in e for e in errors), errors)
+
+    def test_top_level_keys_and_version(self) -> None:
+        self.catalog["extra"] = 1
+        self._assert_error("top-level keys must be exactly")
+        del self.catalog["extra"]
+        self.catalog["versao"] = 2
+        self._assert_error("versao must be 1")
+        self.catalog["versao"] = True
+        self._assert_error("versao must be 1")
+
+    def test_module_rules(self) -> None:
+        self.catalog["modulos"].append({"id": "00", "titulo": "Dup", "pasta": "notebooks/00-matematica"})
+        self._assert_error("duplicate module id 00")
+        self.catalog["modulos"][-1] = {"id": "7x", "titulo": "X", "pasta": "notebooks/00-matematica"}
+        self._assert_error("invalid module id")
+        self.catalog["modulos"][-1] = {"id": "07", "titulo": "X", "pasta": "notebooks/06-nao-existe"}
+        self._assert_error("is not a directory under notebooks/")
+        self.catalog["modulos"][-1] = {"id": "07", "titulo": " ", "pasta": "notebooks/00-matematica"}
+        self._assert_error("titulo must be a non-empty string")
+        self.catalog["modulos"][-1] = {"id": "07", "titulo": "X", "pasta": "notebooks/00-matematica", "cor": "azul"}
+        self._assert_error("keys must be")
+        self.catalog["modulos"][-1] = {"id": "07", "titulo": "X", "pasta": "notebooks/00-matematica", "modulo_pai": "09"}
+        self._assert_error("modulo_pai '09' must be a module listed before it")
+
+    def test_notebook_missing_extra_and_duplicate(self) -> None:
+        removed = self.catalog["notebooks"].pop(1)
+        self.catalog["notebooks"][1]["pre_requisitos"] = []
+        self._assert_error("notebook notebooks/00-matematica/0_2_b.ipynb is missing from the catalog")
+        self.catalog["notebooks"].insert(1, removed)
+        self.catalog["notebooks"].append(dict(removed))
+        self._assert_error("listed twice")
+        self.catalog["notebooks"][-1] = dict(removed, arquivo="notebooks/00-matematica/fantasma.ipynb")
+        self._assert_error("is not a notebook of the repository")
+
+    def test_notebook_keys(self) -> None:
+        self._nb(0)["titulo"] = "duplicado do cabeçalho"
+        self._assert_error("keys must be exactly")
+
+    def test_module_assignment_and_order(self) -> None:
+        self._nb(1)["modulo"] = "01"
+        self._assert_error("has pasta notebooks/01-estatistica, not the notebook folder")
+        self._nb(1)["modulo"] = "99"
+        self._assert_error("unknown modulo '99'")
+        self._nb(1)["modulo"] = "00"
+        nbs = self.catalog["notebooks"]
+        nbs[1], nbs[2] = nbs[2], nbs[1]
+        nbs[1]["pre_requisitos"] = []
+        nbs[2]["pre_requisitos"] = []
+        self._assert_error("modulo 00 out of order")
+
+    def test_tempo_shape(self) -> None:
+        for bad in ([10, 8], [0, 2], [2, 41], [2], [2.0, 4], [True, 4], "8-10"):
+            self._nb(1)["tempo_estimado_horas"] = bad
+            self._assert_error("tempo_estimado_horas must be [min, max] integers")
+
+    def test_tempo_origin_against_header(self) -> None:
+        self._nb(0)["tempo_estimado_horas"] = [4, 6]
+        self._assert_error("differs from the header (3-4 h)")
+        self._nb(0)["tempo_estimado_horas"] = [3, 4]
+        self._nb(0)["tempo_origem"] = "estimativa"
+        self._assert_error("declares 3-4 h, so tempo_origem must be notebook")
+        self._nb(0)["tempo_origem"] = "notebook"
+        self._nb(1)["tempo_origem"] = "notebook"
+        self._assert_error("tempo_origem is notebook but the header declares no time")
+        self._nb(1)["tempo_origem"] = "chute"
+        self._assert_error("tempo_origem must be one of")
+
+    def test_declared_tempo_spellings(self) -> None:
+        cases = {
+            "**Tempo estimado:** 3\u20134 horas": [3, 4],
+            "**Tempo estimado**: 10-12h | **Próximo**: X": [10, 12],
+            "**Pré-requisitos**: x | **Tempo**: 12-14h": [12, 14],
+            "**Tempo de Estudo:** 8-10 horas": [8, 10],
+            "**Tempo estimado:** 12 horas": [12, 12],
+            "Sem tempo declarado aqui; o tempo de treino cai.": None,
+        }
+        for text, expected in cases.items():
+            path = Path(self._tmpdir.name) / "t.ipynb"
+            path.write_text(json.dumps(_nb_with_header(text)), encoding="utf-8")
+            self.assertEqual(vn.declared_tempo(path), expected, text)
+
+    def test_declared_tempo_only_in_header_cells(self) -> None:
+        cells = [_md_cell(f"{vn.HEADER_MARKER}\n# Aula", cell_id=f"m{i}") for i in range(vn.CATALOG_HEADER_CELLS)]
+        cells.append(_md_cell("**Tempo estimado:** 5 horas", cell_id="tarde"))
+        path = Path(self._tmpdir.name) / "t.ipynb"
+        path.write_text(json.dumps(_base_notebook(cells)), encoding="utf-8")
+        self.assertIsNone(vn.declared_tempo(path))
+
+    def test_prerequisite_rules(self) -> None:
+        self._nb(1)["pre_requisitos"] = ["0_2_b"]
+        self._assert_error("lists itself as pre-requisite")
+        self._nb(1)["pre_requisitos"] = ["1_1_c"]
+        self._assert_error("pre-requisite '1_1_c' is not a notebook listed before this one")
+        self._nb(1)["pre_requisitos"] = ["0_1_a", "0_1_a"]
+        self._assert_error("duplicate pre_requisitos")
+        self._nb(1)["pre_requisitos"] = ["0_1_a"]
+        self._nb(2)["pre_requisitos"] = ["00", "01"]
+        self._assert_error("pre-requisite module 01 must be entirely before this notebook")
+        self._nb(2)["pre_requisitos"] = ["05"]
+        self._assert_error("pre-requisite module 05 must be entirely before this notebook")
+        self._nb(2)["pre_requisitos"] = "0_1_a"
+        self._assert_error("pre_requisitos must be a list of strings")
+        self._nb(2)["pre_requisitos"] = []
+        self._nb(2)["pre_requisitos_origem"] = "palpite"
+        self._assert_error("pre_requisitos_origem must be one of")
+
+    def test_invalid_json_catalog(self) -> None:
+        (self.root / "notebooks" / vn.CATALOG_NAME).write_text("{ nao e json", encoding="utf-8")
+        with mock.patch.object(vn, "ROOT", self.root), mock.patch.object(vn, "NOTEBOOK_ROOT", self.root / "notebooks"):
+            errors = vn.validate_catalog(vn.iter_notebooks())
+        self.assertTrue(any("invalid JSON" in e for e in errors), errors)
+
+    def test_modulos_and_notebooks_containers(self) -> None:
+        base = json.dumps(self.catalog)
+        for bad in ([], {}, "00"):
+            self.catalog["modulos"] = bad
+            self._assert_error("modulos must be a non-empty list")
+        self.catalog = json.loads(base)
+        self.catalog["modulos"].append("06")
+        self._assert_error("modulos[5]: must be an object")
+        self.catalog = json.loads(base)
+        self.catalog["notebooks"] = {"arquivo": "x"}
+        self._assert_error("notebooks must be a list")
+
+    def test_module_missing_required_key(self) -> None:
+        del self.catalog["modulos"][1]["titulo"]
+        self._assert_error("modulos[1]: keys must be")
+
+    def test_tempo_with_extra_element(self) -> None:
+        self._nb(1)["tempo_estimado_horas"] = [8, 10, 12]
+        self._assert_error("tempo_estimado_horas must be [min, max] integers")
+
+    def test_prerequisite_element_types(self) -> None:
+        for bad in ([1], ["0_1_a", None], [["0_1_a"]]):
+            self._nb(1)["pre_requisitos"] = bad
+            self._assert_error("pre_requisitos must be a list of strings")
+
+    def test_self_referencing_module_parent_terminates(self) -> None:
+        import threading
+
+        self.catalog["modulos"][0]["modulo_pai"] = "00"
+        result: list = []
+        worker = threading.Thread(target=lambda: result.append(self._errors()), daemon=True)
+        worker.start()
+        worker.join(timeout=10)
+        self.assertFalse(worker.is_alive(), "validate_catalog did not terminate with a self-referencing modulo_pai")
+        self.assertTrue(any("modulo_pai '00' must be a module listed before it" in e for e in result[0]), result)
+
+    def test_module_prerequisite_from_own_unfinished_module(self) -> None:
+        self._nb(1)["pre_requisitos"] = ["00"]
+        self._assert_error("pre-requisite module 00 must be entirely before this notebook")
+
+    def test_declared_tempo_ignores_code_cells(self) -> None:
+        cells = [
+            _md_cell(f"{vn.HEADER_MARKER}\n# Aula", cell_id="h0"),
+            _code_cell('nota = "**Tempo estimado:** 5 horas"', cell_id="c1"),
+        ]
+        path = Path(self._tmpdir.name) / "t.ipynb"
+        path.write_text(json.dumps(_base_notebook(cells)), encoding="utf-8")
+        self.assertIsNone(vn.declared_tempo(path))
+
+    def test_module_folder_outside_notebooks(self) -> None:
+        base = json.dumps(self.catalog)
+        first = self.catalog["modulos"][0]["pasta"].split("/", 1)[1]  # pasta real: "notebooks/<x>/../<x>" fica dentro, mas não é normalizada
+        # Cada variante aponta para uma pasta que EXISTE, para isolar a regra (sem ela, is_dir() aceitaria o caminho).
+        absoluto = str(self.root / "notebooks" / first)
+        for pasta in (".", "notebooks", "notebooks/", "notebooks/..", "notebooks/../", "notebooks/../tools",
+                      f"notebooks/./{first}", f"notebooks//{first}", f"notebooks/{first}/", f"notebooks/{first}/../{first}", absoluto):
+            with self.subTest(pasta=pasta):
+                self.catalog = json.loads(base)
+                self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": pasta})
+                self._assert_error(f"pasta {pasta!r} is not a directory under notebooks/")
+
+    def test_module_folder_symlink_escaping_notebooks(self) -> None:
+        link = self.root / "notebooks" / "atalho"
+        outside = self.root / "fora"
+        outside.mkdir()
+        link.symlink_to(outside, target_is_directory=True)
+        self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": "notebooks/atalho"})
+        self._assert_error("pasta 'notebooks/atalho' is not a directory under notebooks/")
+
+    def test_unhashable_values_are_reported_not_raised(self) -> None:
+        base = json.dumps(self.catalog)
+        cases = [
+            (lambda c, v: c["modulos"][1].__setitem__("modulo_pai", v), "modulo_pai"),
+            (lambda c, v: c["notebooks"][1].__setitem__("modulo", v), "unknown modulo"),
+            (lambda c, v: c["notebooks"][1].__setitem__("tempo_origem", v), "tempo_origem must be one of"),
+            (lambda c, v: c["notebooks"][1].__setitem__("pre_requisitos_origem", v), "pre_requisitos_origem must be one of"),
+        ]
+        for mutate, message in cases:
+            for bad in (["00"], {"id": "00"}):
+                with self.subTest(message=message, value=bad):
+                    self.catalog = json.loads(base)
+                    mutate(self.catalog, bad)
+                    self._assert_error(message)
+
+    def test_module_prerequisite_before_is_accepted(self) -> None:
+        self._nb(3)["pre_requisitos"] = ["00", "01", "0_1_a"]
+        self.assertEqual(self._errors(), [])
 
 
 if __name__ == "__main__":

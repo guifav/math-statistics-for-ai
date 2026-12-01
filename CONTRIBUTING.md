@@ -95,6 +95,7 @@ O validador e a suíte de testes unitários (workflow `Validate notebooks`, matr
 - Ausência de placeholders genéricos e caminhos temporários.
 - Ausência de outputs de erro (`output_type: error`) versionados.
 - Células com tag `exercise` permanecem sem outputs nem `execution_count`.
+- Catálogo `notebooks/catalogo.json` completo: cada notebook aparece uma vez, no módulo da sua pasta e na ordem de estudo; os pré-requisitos apontam para notebooks (nome do arquivo sem `.ipynb`) ou módulos inteiros que vêm antes; o tempo estimado é igual ao declarado no cabeçalho do notebook, quando houver (`tempo_origem: notebook`), e marcado como `estimativa` quando o cabeçalho não declara. Notebook novo, renomeado ou removido exige a mesma mudança no catálogo.
 
 ### 2. Gate de execução (notebooks alterados e dependências)
 

@@ -11,6 +11,7 @@ Currículo educacional em português para estudar matemática, estatística, mac
 - **Organização:** notebooks separados por módulo em `notebooks/`; o módulo 05 agrupa submódulos 05A, 05B, 05C e 05D.
 - **Validação:** `python3 tools/validate_notebooks.py` checa JSON, cabeçalho padrão, metadados, referências internas `.ipynb`, sintaxe Python das células, guardas contra placeholders/código comentado/`forward()` vazio, uso de tags `exercise`/`solution` e vazamento de caminhos temporários.
 - **Exercícios:** prompts usam `TAREFA DO ALUNO`; células de solução são marcadas com tag `solution`.
+- **Catálogo:** `notebooks/catalogo.json` lista os 58 notebooks na ordem de estudo, com módulo, tempo estimado e pré-requisitos. O validador confere o catálogo contra os arquivos e contra o tempo declarado no cabeçalho de cada notebook.
 
 ## Estrutura
 

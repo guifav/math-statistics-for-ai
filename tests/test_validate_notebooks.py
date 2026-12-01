@@ -1615,7 +1615,10 @@ class ValidateCatalogTestCase(unittest.TestCase):
     def test_module_folder_outside_notebooks(self) -> None:
         base = json.dumps(self.catalog)
         first = self.catalog["modulos"][0]["pasta"].split("/", 1)[1]  # pasta real: "notebooks/<x>/../<x>" fica dentro, mas não é normalizada
-        for pasta in (".", "notebooks", "notebooks/", "notebooks/..", "notebooks/../", "notebooks/../tools", "notebooks/./00", "notebooks//00", f"notebooks/{first}/../{first}"):
+        # Cada variante aponta para uma pasta que EXISTE, para isolar a regra (sem ela, is_dir() aceitaria o caminho).
+        absoluto = str(self.root / "notebooks" / first)
+        for pasta in (".", "notebooks", "notebooks/", "notebooks/..", "notebooks/../", "notebooks/../tools",
+                      f"notebooks/./{first}", f"notebooks//{first}", f"notebooks/{first}/", f"notebooks/{first}/../{first}", absoluto):
             with self.subTest(pasta=pasta):
                 self.catalog = json.loads(base)
                 self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": pasta})

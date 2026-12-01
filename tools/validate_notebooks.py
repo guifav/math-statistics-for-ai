@@ -1767,6 +1767,23 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _is_notebook_subdir(folder: object) -> bool:
+    """Pasta de módulo: caminho normalizado `notebooks/<...>`, sem `.`/`..`, que existe e fica dentro de notebooks/."""
+    if not isinstance(folder, str):
+        return False
+    parts = folder.split("/")
+    if len(parts) < 2 or parts[0] != "notebooks" or any(p in ("", ".", "..") for p in parts[1:]):
+        return False
+    path = ROOT / folder
+    if not path.is_dir():
+        return False
+    try:
+        path.resolve().relative_to((ROOT / "notebooks").resolve())
+    except ValueError:  # link simbólico que sai de notebooks/
+        return False
+    return True
+
+
 def validate_catalog(notebooks: list[Path]) -> list[str]:
     """Confere notebooks/catalogo.json contra os arquivos e os cabeçalhos dos notebooks.
 
@@ -1811,7 +1828,7 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
         if not isinstance(module["titulo"], str) or not module["titulo"].strip():
             errors.append(f"{label}: titulo must be a non-empty string")
         folder = module["pasta"]
-        if not isinstance(folder, str) or not folder.startswith("notebooks/") or not (ROOT / folder).is_dir():
+        if not _is_notebook_subdir(folder):
             errors.append(f"{label}: pasta {folder!r} is not a directory under notebooks/")
         parent = module.get("modulo_pai")
         if parent is not None and (not isinstance(parent, str) or parent not in module_order):

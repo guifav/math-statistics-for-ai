@@ -1613,8 +1613,21 @@ class ValidateCatalogTestCase(unittest.TestCase):
         self.assertIsNone(vn.declared_tempo(path))
 
     def test_module_folder_outside_notebooks(self) -> None:
-        self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": "."})
-        self._assert_error("pasta '.' is not a directory under notebooks/")
+        base = json.dumps(self.catalog)
+        first = self.catalog["modulos"][0]["pasta"].split("/", 1)[1]  # pasta real: "notebooks/<x>/../<x>" fica dentro, mas não é normalizada
+        for pasta in (".", "notebooks", "notebooks/", "notebooks/..", "notebooks/../", "notebooks/../tools", "notebooks/./00", "notebooks//00", f"notebooks/{first}/../{first}"):
+            with self.subTest(pasta=pasta):
+                self.catalog = json.loads(base)
+                self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": pasta})
+                self._assert_error(f"pasta {pasta!r} is not a directory under notebooks/")
+
+    def test_module_folder_symlink_escaping_notebooks(self) -> None:
+        link = self.root / "notebooks" / "atalho"
+        outside = self.root / "fora"
+        outside.mkdir()
+        link.symlink_to(outside, target_is_directory=True)
+        self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": "notebooks/atalho"})
+        self._assert_error("pasta 'notebooks/atalho' is not a directory under notebooks/")
 
     def test_unhashable_values_are_reported_not_raised(self) -> None:
         base = json.dumps(self.catalog)

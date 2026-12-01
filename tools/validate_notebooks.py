@@ -1814,7 +1814,7 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
         if not isinstance(folder, str) or not folder.startswith("notebooks/") or not (ROOT / folder).is_dir():
             errors.append(f"{label}: pasta {folder!r} is not a directory under notebooks/")
         parent = module.get("modulo_pai")
-        if parent is not None and parent not in module_order:
+        if parent is not None and (not isinstance(parent, str) or parent not in module_order):
             errors.append(f"{label}: modulo_pai {parent!r} must be a module listed before it")
         module_order[module_id] = index
         module_dirs[module_id] = folder if isinstance(folder, str) else ""
@@ -1844,7 +1844,7 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
         seen[rel] = index
         label = f"{where}: {rel}"
         module_id = entry["modulo"]
-        if module_id not in module_order:
+        if not isinstance(module_id, str) or module_id not in module_order:
             errors.append(f"{label}: unknown modulo {module_id!r}")
         else:
             if Path(rel).parent.as_posix() != module_dirs[module_id]:
@@ -1860,9 +1860,13 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
         errors.append(f"{where}: notebook {rel} is missing from the catalog")
 
     # Último índice de cada módulo (um submódulo também conta para o módulo pai).
-    parents = {m["id"]: m.get("modulo_pai") for m in modules if isinstance(m, dict) and isinstance(m.get("id"), str)}
+    parents = {
+        m["id"]: m.get("modulo_pai")
+        for m in modules
+        if isinstance(m, dict) and isinstance(m.get("id"), str) and isinstance(m.get("modulo_pai"), str)
+    }
     for index, entry in valid_entries:
-        module_id = entry["modulo"]
+        module_id = entry["modulo"] if isinstance(entry["modulo"], str) else None
         visited: set[str] = set()
         while module_id and module_id not in visited:  # modulo_pai inválido (ciclo) já foi reportado acima
             visited.add(module_id)
@@ -1884,7 +1888,7 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
         if not tempo_ok:
             errors.append(f"{label}: tempo_estimado_horas must be [min, max] integers with 1 <= min <= max <= {CATALOG_TEMPO_MAX_HORAS}")
         origem = entry["tempo_origem"]
-        if origem not in CATALOG_TEMPO_ORIGENS:
+        if not isinstance(origem, str) or origem not in CATALOG_TEMPO_ORIGENS:
             errors.append(f"{label}: tempo_origem must be one of {sorted(CATALOG_TEMPO_ORIGENS)}")
         else:
             declared = declared_tempo(expected[rel])
@@ -1895,7 +1899,8 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
             elif declared is not None and tempo_ok and tempo != declared:
                 errors.append(f"{label}: tempo_estimado_horas {tempo} differs from the header ({declared[0]}-{declared[1]} h)")
 
-        if entry["pre_requisitos_origem"] not in CATALOG_PRE_ORIGENS:
+        pre_origem = entry["pre_requisitos_origem"]
+        if not isinstance(pre_origem, str) or pre_origem not in CATALOG_PRE_ORIGENS:
             errors.append(f"{label}: pre_requisitos_origem must be one of {sorted(CATALOG_PRE_ORIGENS)}")
         prereqs = entry["pre_requisitos"]
         if not isinstance(prereqs, list) or not all(isinstance(p, str) for p in prereqs):

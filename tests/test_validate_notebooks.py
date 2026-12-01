@@ -1616,6 +1616,21 @@ class ValidateCatalogTestCase(unittest.TestCase):
         self.catalog["modulos"].append({"id": "07", "titulo": "Fora", "pasta": "."})
         self._assert_error("pasta '.' is not a directory under notebooks/")
 
+    def test_unhashable_values_are_reported_not_raised(self) -> None:
+        base = json.dumps(self.catalog)
+        cases = [
+            (lambda c, v: c["modulos"][1].__setitem__("modulo_pai", v), "modulo_pai"),
+            (lambda c, v: c["notebooks"][1].__setitem__("modulo", v), "unknown modulo"),
+            (lambda c, v: c["notebooks"][1].__setitem__("tempo_origem", v), "tempo_origem must be one of"),
+            (lambda c, v: c["notebooks"][1].__setitem__("pre_requisitos_origem", v), "pre_requisitos_origem must be one of"),
+        ]
+        for mutate, message in cases:
+            for bad in (["00"], {"id": "00"}):
+                with self.subTest(message=message, value=bad):
+                    self.catalog = json.loads(base)
+                    mutate(self.catalog, bad)
+                    self._assert_error(message)
+
     def test_module_prerequisite_before_is_accepted(self) -> None:
         self._nb(3)["pre_requisitos"] = ["00", "01", "0_1_a"]
         self.assertEqual(self._errors(), [])

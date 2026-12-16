@@ -2,12 +2,6 @@ name: Execute changed notebooks
 
 on:
   pull_request:
-    paths:
-      - "notebooks/**/*.ipynb"
-      - "requirements*.txt"
-      - "tools/run_notebooks.py"
-      - "tests/**"
-      - ".github/workflows/execute-notebooks.yml"
   workflow_dispatch:
     inputs:
       module:
@@ -38,20 +32,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  execute:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_execute: ${{ steps.detect.outputs.run_execute }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Detect changed paths
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "run_execute=true" >> "${GITHUB_OUTPUT}"
+            echo "Workflow dispatch: execucao obrigatoria."
+            exit 0
+          fi
+
+          CHANGED_FILE="${RUNNER_TEMP}/changed_files.nul"
+          git diff -z --no-renames --name-only --diff-filter=ACMDTR "origin/${BASE_REF}...HEAD" > "${CHANGED_FILE}"
+
+          RUN_EXECUTE="false"
+          while IFS= read -r -d '' changed; do
+            if [[ "${changed}" =~ ^notebooks/.*\.ipynb$ \
+               || "${changed}" =~ ^requirements[^/]*\.txt$ \
+               || "${changed}" =~ ^requirements/[^/]+\.txt$ \
+               || "${changed}" == "tools/run_notebooks.py" \
+               || "${changed}" =~ ^tests/ \
+               || "${changed}" == ".github/workflows/execute-notebooks.yml" ]]; then
+              RUN_EXECUTE="true"
+              break
+            fi
+          done < "${CHANGED_FILE}"
+
+          echo "run_execute=${RUN_EXECUTE}" >> "${GITHUB_OUTPUT}"
+          echo "Execucao de notebooks necessaria: ${RUN_EXECUTE}"
+
+  execute:
+    needs: [changes]
+    if: needs.changes.outputs.run_execute == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          python-version: "3.12"
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: |
+            requirements*.txt
+            requirements/*.txt
 
       - name: Resolve target notebooks and dependencies
         id: targets
@@ -64,28 +113,133 @@ jobs:
           set -euo pipefail
           TARGET_FILE="${RUNNER_TEMP}/target_notebooks.nul"
           : > "${TARGET_FILE}"
+
+          # Neon A42: 4_5[4] e 5A_1[4] importam torch incondicionalmente; 5A_2[3] importa torch/torchvision.
+          # Manter os tres em TORCH_REGEX ate que #87/#88 eventualmente alterem esses imports.
           TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5A_3_deteccao_objetos|5A_4_segmentacao|5A_5_vision_transformers|5B_2_word_embeddings|5B_3_rnn_lstm_nlp|5B_4_transformers_bert|5B_5_large_language_models|5B_6_rag_aplicacoes_llm_parte1|5B_6_rag_aplicacoes_llm_parte2|5C_1_gans|5C_2_vaes|5C_3_diffusion_models_parte1|5C_3_diffusion_models_parte2|5C_4_finetuning_generativo|5C_5_multimodal_ai|5D_4_dl_series_temporais)\.ipynb$'
           HF_REGEX='(^|/)(5B_4_transformers_bert|5B_5_large_language_models|5C_4_finetuning_generativo)\.ipynb$'
           PROPHET_REGEX='(^|/)(5D_2_arima_prophet)\.ipynb$'
-          MLOPS_REGEX='(^|/)notebooks/06-mlops/.*\.ipynb$'
+          # Neon A55: 6_3_monitoramento_drift usa apenas stack base (scipy/sklearn/matplotlib).
+          MLOPS_REGEX='(^|/)notebooks/06-mlops/(6_1_deploy_modelos|6_2_mlflow_tracking|6_4_pipelines_automatizados)\.ipynb$'
+
           NEEDS_TORCH="false"
           NEEDS_HF="false"
           NEEDS_PROPHET="false"
           NEEDS_MLOPS="false"
+          INSTALL_FULL_REQS="false"
+          WORKFLOW_CHANGED="false"
+          VALIDATE_BASE_DEPS="false"
+          VALIDATE_FULL_DEPS="false"
+          VALIDATE_GPU_DEPS="false"
+          VALIDATE_PY312_BASE="false"
+          VALIDATE_PY312_FULL="false"
           TARGET_MODE=""
           TARGET_MODULE=""
 
+          add_target() {
+            local path="$1"
+            if [[ -f "${path}" ]]; then
+              printf '%s\0' "${path}" >> "${TARGET_FILE}"
+            fi
+          }
+
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            CHANGED_NBS="${RUNNER_TEMP}/changed_notebooks.nul"
+            CHANGED_REQS="${RUNNER_TEMP}/changed_requirements.nul"
+            CHANGED_WORKFLOW="${RUNNER_TEMP}/changed_workflow.nul"
+            git diff -z --no-renames --name-only --diff-filter=ACMRT "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb' > "${CHANGED_NBS}"
+            git diff -z --no-renames --name-only --diff-filter=ACMDTR "origin/${BASE_REF}...HEAD" -- 'requirements*.txt' 'requirements/*.txt' > "${CHANGED_REQS}"
+            git diff -z --no-renames --name-only --diff-filter=ACMDTR "origin/${BASE_REF}...HEAD" -- '.github/workflows/execute-notebooks.yml' > "${CHANGED_WORKFLOW}"
+
+            if [[ -s "${CHANGED_WORKFLOW}" ]]; then
+              WORKFLOW_CHANGED="true"
+              VALIDATE_BASE_DEPS="true"
+              VALIDATE_FULL_DEPS="true"
+              VALIDATE_GPU_DEPS="true"
+              VALIDATE_PY312_BASE="true"
+              VALIDATE_PY312_FULL="true"
+            fi
+
             while IFS= read -r -d '' nb; do
-              if [[ -n "${nb}" && -f "${nb}" ]]; then
-                printf '%s\0' "${nb}" >> "${TARGET_FILE}"
+              if [[ -n "${nb}" ]]; then
+                add_target "${nb}"
               fi
-            done < <(git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb')
+            done < "${CHANGED_NBS}"
+
+            if [[ -s "${CHANGED_REQS}" ]]; then
+              VALIDATE_BASE_DEPS="true"
+              VALIDATE_FULL_DEPS="true"
+              while IFS= read -r -d '' req_file; do
+                case "${req_file}" in
+                  requirements.txt)
+                    INSTALL_FULL_REQS="true"
+                    VALIDATE_GPU_DEPS="true"
+                    VALIDATE_PY312_FULL="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb"
+                    add_target "notebooks/06-mlops/6_1_deploy_modelos.ipynb"
+                    add_target "notebooks/06-mlops/6_2_mlflow_tracking.ipynb"
+                    ;;
+                  requirements/full-py312.txt)
+                    INSTALL_FULL_REQS="true"
+                    VALIDATE_PY312_FULL="true"
+                    VALIDATE_GPU_DEPS="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb"
+                    add_target "notebooks/06-mlops/6_1_deploy_modelos.ipynb"
+                    add_target "notebooks/06-mlops/6_2_mlflow_tracking.ipynb"
+                    ;;
+                  requirements-gpu.txt)
+                    VALIDATE_GPU_DEPS="true"
+                    NEEDS_TORCH="true"
+                    add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
+                    ;;
+                  requirements-base.txt)
+                    VALIDATE_GPU_DEPS="true"
+                    VALIDATE_PY312_BASE="true"
+                    VALIDATE_PY312_FULL="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    ;;
+                  requirements/base-py312.txt)
+                    VALIDATE_PY312_BASE="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    ;;
+                  *)
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    ;;
+                esac
+              done < "${CHANGED_REQS}"
+            fi
 
             if [[ ! -s "${TARGET_FILE}" ]]; then
-              echo "Nenhum notebook alterado neste PR; executando smoke test minimo."
-              printf '%s\0' "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb" > "${TARGET_FILE}"
+              echo "Nenhum notebook ou arquivo de dependencias alterado neste PR; executando smoke test minimo."
+              add_target "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb"
             fi
+
+            DEDUP_FILE="${RUNNER_TEMP}/target_notebooks_dedup.nul"
+            : > "${DEDUP_FILE}"
+            declare -A seen=()
+            while IFS= read -r -d '' nb; do
+              if [[ -n "${nb}" && -z "${seen[${nb}]+x}" ]]; then
+                seen["${nb}"]=1
+                printf '%s\0' "${nb}" >> "${DEDUP_FILE}"
+              fi
+            done < "${TARGET_FILE}"
+            mv "${DEDUP_FILE}" "${TARGET_FILE}"
 
             while IFS= read -r -d '' nb; do
               if [[ "${nb}" =~ ${TORCH_REGEX} ]]; then
@@ -105,6 +259,12 @@ jobs:
           else
             TARGET_MODULE="${INPUT_MODULE:-00-matematica}"
             if [[ "${TARGET_MODULE}" == "all" ]]; then
+              INSTALL_FULL_REQS="true"
+              VALIDATE_BASE_DEPS="true"
+              VALIDATE_FULL_DEPS="true"
+              VALIDATE_GPU_DEPS="true"
+              VALIDATE_PY312_BASE="true"
+              VALIDATE_PY312_FULL="true"
               NEEDS_TORCH="true"
               NEEDS_HF="true"
               NEEDS_PROPHET="true"
@@ -133,12 +293,26 @@ jobs:
           {
             echo "mode=${TARGET_MODE}"
             echo "module=${TARGET_MODULE}"
+            echo "workflow_changed=${WORKFLOW_CHANGED}"
+            echo "install_full_reqs=${INSTALL_FULL_REQS}"
+            echo "validate_base_deps=${VALIDATE_BASE_DEPS}"
+            echo "validate_full_deps=${VALIDATE_FULL_DEPS}"
+            echo "validate_gpu_deps=${VALIDATE_GPU_DEPS}"
+            echo "validate_py312_base=${VALIDATE_PY312_BASE}"
+            echo "validate_py312_full=${VALIDATE_PY312_FULL}"
             echo "needs_torch=${NEEDS_TORCH}"
             echo "needs_hf=${NEEDS_HF}"
             echo "needs_prophet=${NEEDS_PROPHET}"
             echo "needs_mlops=${NEEDS_MLOPS}"
           } >> "${GITHUB_OUTPUT}"
           echo "Target mode: ${TARGET_MODE}"
+          echo "Workflow changed: ${WORKFLOW_CHANGED}"
+          echo "Install full requirements.txt (CPU PyTorch): ${INSTALL_FULL_REQS}"
+          echo "Validate requirements-base.txt (dry-run report): ${VALIDATE_BASE_DEPS}"
+          echo "Validate requirements.txt (dry-run report): ${VALIDATE_FULL_DEPS}"
+          echo "Validate requirements-gpu.txt (dry-run cu124 + base report): ${VALIDATE_GPU_DEPS}"
+          echo "Validate requirements/base-py312.txt (dry-run report): ${VALIDATE_PY312_BASE}"
+          echo "Validate requirements/full-py312.txt (dry-run report): ${VALIDATE_PY312_FULL}"
           echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
           echo "Needs HuggingFace/PEFT stack: ${NEEDS_HF}"
           echo "Needs Prophet: ${NEEDS_PROPHET}"
@@ -155,28 +329,507 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-base.txt
 
-      - name: Install PyTorch CPU-only (when required)
-        if: steps.targets.outputs.needs_torch == 'true'
+      - name: Generate shared requirements parser and validator helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat <<'PY' > "${RUNNER_TEMP}/req_helper.py"
+          from __future__ import annotations
+
+          import json
+          import re
+          from dataclasses import dataclass, field
+          from pathlib import Path
+          from packaging.requirements import Requirement
+          from packaging.specifiers import SpecifierSet
+          from packaging.version import Version
+
+
+          def norm(name: str) -> str:
+              return re.sub(r"[-_.]+", "-", name).lower()
+
+
+          def extract_flag_value(spec: str, short_flag: str, long_flag: str) -> str | None:
+              if spec == short_flag or spec == long_flag:
+                  raise SystemExit(f"Diretiva {spec} sem caminho de arquivo")
+              if spec.startswith(long_flag + "="):
+                  val = spec.split("=", 1)[1].strip()
+                  if not val:
+                      raise SystemExit(f"Diretiva {spec} sem caminho de arquivo")
+                  return val
+              m_long = re.match(rf"^{re.escape(long_flag)}\s+(.+)$", spec)
+              if m_long:
+                  return m_long.group(1).strip()
+              if spec.startswith(short_flag) and not spec.startswith("--"):
+                  val = spec[len(short_flag):].strip()
+                  if not val:
+                      raise SystemExit(f"Diretiva {spec} sem caminho de arquivo")
+                  return val
+              return None
+
+
+          @dataclass
+          class ParsedRequirements:
+              direct_reqs: list[tuple[str, str, Requirement]] = field(default_factory=list)
+              direct_specifiers: dict[str, SpecifierSet] = field(default_factory=dict)
+              constraints: dict[str, SpecifierSet] = field(default_factory=dict)
+              constraint_files: list[Path] = field(default_factory=list)
+
+
+          def parse_requirements_tree(
+              entry_specs: list[tuple[Path, bool]],
+              extra_constraint_paths: list[Path] | None = None,
+          ) -> ParsedRequirements:
+              """Parse recursively (-r/-c/--requirement/--constraint) evaluating markers."""
+              result = ParsedRequirements()
+              seen_req_files: set[Path] = set()
+              seen_constraint_files: set[Path] = set()
+
+              def _is_active(req: Requirement) -> bool:
+                  return req.marker is None or req.marker.evaluate()
+
+              def _add_constraint(req: Requirement) -> None:
+                  if not _is_active(req):
+                      return
+                  pkg = norm(req.name)
+                  if pkg in result.constraints:
+                      result.constraints[pkg] &= req.specifier
+                  else:
+                      result.constraints[pkg] = req.specifier
+
+              def _parse_constraint_file(path: Path) -> None:
+                  resolved = path.resolve()
+                  if not resolved.is_file():
+                      raise SystemExit(f"Arquivo de constraints nao encontrado: {path}")
+                  if resolved in seen_constraint_files:
+                      return
+                  seen_constraint_files.add(resolved)
+                  result.constraint_files.append(resolved)
+
+                  for raw in resolved.read_text(encoding="utf-8").splitlines():
+                      spec = raw.split("#", 1)[0].strip()
+                      if not spec:
+                          continue
+                      c_val = extract_flag_value(spec, "-c", "--constraint")
+                      if c_val is not None:
+                          _parse_constraint_file(resolved.parent / c_val)
+                          continue
+                      r_val = extract_flag_value(spec, "-r", "--requirement")
+                      if r_val is not None:
+                          _parse_constraint_file(resolved.parent / r_val)
+                          continue
+                      if spec.startswith("-"):
+                          raise SystemExit(f"Diretiva nao suportada em arquivo de constraints {path}: {spec}")
+                      _add_constraint(Requirement(spec))
+
+              def _parse_req_file(path: Path, allow_index_options: bool) -> None:
+                  resolved = path.resolve()
+                  if not resolved.is_file():
+                      raise SystemExit(f"Arquivo referenciado por -r/--requirement nao encontrado: {path}")
+                  if resolved in seen_req_files:
+                      return
+                  seen_req_files.add(resolved)
+
+                  for raw in resolved.read_text(encoding="utf-8").splitlines():
+                      spec = raw.split("#", 1)[0].strip()
+                      if not spec:
+                          continue
+                      r_val = extract_flag_value(spec, "-r", "--requirement")
+                      if r_val is not None:
+                          _parse_req_file(resolved.parent / r_val, allow_index_options)
+                          continue
+                      c_val = extract_flag_value(spec, "-c", "--constraint")
+                      if c_val is not None:
+                          _parse_constraint_file(resolved.parent / c_val)
+                          continue
+                      if allow_index_options and (
+                          spec.startswith("--index-url ")
+                          or spec.startswith("--index-url=")
+                          or spec.startswith("--extra-index-url ")
+                          or spec.startswith("--extra-index-url=")
+                          or spec.startswith("-i ")
+                      ):
+                          continue
+                      if spec.startswith("-"):
+                          raise SystemExit(f"Diretiva nao suportada em {path}: {spec}")
+                      req = Requirement(spec)
+                      if not _is_active(req):
+                          continue
+                      pkg = norm(req.name)
+                      result.direct_reqs.append((pkg, spec, req))
+                      if pkg in result.direct_specifiers:
+                          result.direct_specifiers[pkg] &= req.specifier
+                      else:
+                          result.direct_specifiers[pkg] = req.specifier
+
+              for path, allow_index in entry_specs:
+                  _parse_req_file(path, allow_index)
+              for cp in extra_constraint_paths or []:
+                  _parse_constraint_file(cp)
+
+              return result
+
+
+          def load_report_map(report_path: Path) -> dict[str, dict]:
+              report = json.loads(report_path.read_text(encoding="utf-8"))
+              return {
+                  norm(item["metadata"]["name"]): item
+                  for item in report.get("install", [])
+              }
+
+
+          def validate_report_requirements(
+              report_path: Path,
+              parsed: ParsedRequirements,
+              label: str,
+          ) -> dict[str, dict]:
+              by_name = load_report_map(report_path)
+
+              missing = sorted(pkg for pkg in parsed.direct_specifiers if pkg not in by_name)
+              not_requested = sorted(
+                  pkg
+                  for pkg in parsed.direct_specifiers
+                  if pkg in by_name and by_name[pkg].get("requested") is not True
+              )
+              if missing or not_requested:
+                  raise SystemExit(
+                      f"Falha no relatorio de {label}: missing={missing}, not_requested={not_requested}"
+                  )
+
+              for pkg, specifier in parsed.direct_specifiers.items():
+                  ver = by_name[pkg]["metadata"]["version"]
+                  if not specifier.contains(ver, prereleases=True):
+                      raise SystemExit(
+                          f"{pkg}=={ver} em {label} viola requisito direto {specifier}"
+                      )
+
+              for pkg, c_spec in parsed.constraints.items():
+                  if pkg in by_name:
+                      ver = by_name[pkg]["metadata"]["version"]
+                      if not c_spec.contains(ver, prereleases=True):
+                          raise SystemExit(
+                              f"{pkg}=={ver} em {label} viola constraint {c_spec}"
+                          )
+
+              return by_name
+
+
+          def validate_lockfile_report(
+              lockfile_path: Path,
+              expected_entries: list[tuple[Path, bool]],
+              report_path: Path,
+          ) -> tuple[int, int]:
+              parsed_expected = parse_requirements_tree(expected_entries)
+
+              active_pins: dict[str, str] = {}
+              for raw in lockfile_path.read_text(encoding="utf-8").splitlines():
+                  spec = raw.split("#", 1)[0].strip()
+                  if not spec:
+                      continue
+                  if spec.startswith("-"):
+                      raise SystemExit(f"Diretiva inesperada em {lockfile_path}: {spec}")
+                  req = Requirement(spec)
+                  if req.marker is not None and not req.marker.evaluate():
+                      continue
+                  specs = list(req.specifier)
+                  if len(specs) != 1 or specs[0].operator != "==":
+                      raise SystemExit(f"Pin nao exato em {lockfile_path}: {spec}")
+                  active_pins[norm(req.name)] = specs[0].version
+
+              if not active_pins:
+                  raise SystemExit(f"Nenhum pin ativo encontrado em {lockfile_path}")
+
+              by_name = load_report_map(report_path)
+              expected_set = set(active_pins)
+              actual_set = set(by_name)
+              if actual_set != expected_set:
+                  missing_pkgs = sorted(expected_set - actual_set)
+                  extra_pkgs = sorted(actual_set - expected_set)
+                  raise SystemExit(
+                      f"Conjunto de pacotes divergente em {lockfile_path}: missing={missing_pkgs}, extra={extra_pkgs}"
+                  )
+
+              for pkg, expected_ver in active_pins.items():
+                  item = by_name[pkg]
+                  if item.get("requested") is not True:
+                      raise SystemExit(f"Pin ativo sem requested=true em {lockfile_path}: {pkg}")
+                  actual_ver = item["metadata"]["version"]
+                  if Version(actual_ver) != Version(expected_ver):
+                      raise SystemExit(
+                          f"Versao divergente em {lockfile_path} para {pkg}: esperado={expected_ver}, report={actual_ver}"
+                      )
+
+              validate_report_requirements(report_path, parsed_expected, str(lockfile_path))
+              return len(active_pins), len(parsed_expected.direct_specifiers)
+          PY
+
+      - name: Extract optional dependency specs from requirements.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          parsed = req_helper.parse_requirements_tree([(Path("requirements.txt"), False)])
+
+          torch_pkgs = {"torch", "torchvision"}
+          hf_pkgs = {"transformers", "tokenizers", "peft", "packaging"}
+          prophet_pkgs = {"prophet"}
+          mlops_pkgs = {"fastapi", "pydantic", "httpx", "mlflow", "skops"}
+
+          torch_specs, hf_specs, prophet_specs, mlops_specs = [], [], [], []
+          for pkg, spec, _req in parsed.direct_reqs:
+              if pkg in torch_pkgs:
+                  torch_specs.append(spec)
+              elif pkg in hf_pkgs:
+                  hf_specs.append(spec)
+              elif pkg in prophet_pkgs:
+                  prophet_specs.append(spec)
+              elif pkg in mlops_pkgs:
+                  mlops_specs.append(spec)
+
+          constraint_lines = [f"-c {cf}" for cf in parsed.constraint_files]
+          for name, items in [
+              ("reqs-torch.txt", torch_specs),
+              ("reqs-hf.txt", hf_specs),
+              ("reqs-prophet.txt", prophet_specs),
+              ("reqs-mlops.txt", mlops_specs),
+          ]:
+              if not items:
+                  raise SystemExit(f"Grupo vazio ao extrair specs de requirements.txt: {name}")
+              (runner_temp / name).write_text("\n".join(constraint_lines + items) + "\n", encoding="utf-8")
+          PY
+
+      - name: Validate requirements-base.txt resolution (dry-run report)
+        if: steps.targets.outputs.validate_base_deps == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/base-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements-base.txt
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          parsed = req_helper.parse_requirements_tree([(Path("requirements-base.txt"), False)])
+          by_name = req_helper.validate_report_requirements(
+              runner_temp / "base-report.json",
+              parsed,
+              "requirements-base.txt",
+          )
+          print(f"requirements-base.txt resolvido ({len(parsed.direct_specifiers)} diretos, {len(by_name)} pacotes totais).")
+          PY
+
+      - name: Validate requirements.txt resolution (dry-run report)
+        if: steps.targets.outputs.validate_full_deps == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/full-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements.txt
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          parsed_base = req_helper.parse_requirements_tree([(Path("requirements-base.txt"), False)])
+          parsed_full = req_helper.parse_requirements_tree([(Path("requirements.txt"), False)])
+          for pkg, spec in parsed_base.direct_specifiers.items():
+              if pkg in parsed_full.direct_specifiers:
+                  parsed_full.direct_specifiers[pkg] &= spec
+              else:
+                  parsed_full.direct_specifiers[pkg] = spec
+
+          by_name = req_helper.validate_report_requirements(
+              runner_temp / "full-report.json",
+              parsed_full,
+              "requirements.txt (base+full)",
+          )
+          print(f"requirements.txt resolvido ({len(parsed_full.direct_specifiers)} diretos, {len(by_name)} pacotes totais).")
+          PY
+
+      - name: Validate requirements-gpu.txt + requirements-base.txt resolution (dry-run cu124 report)
+        if: steps.targets.outputs.validate_gpu_deps == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          GPU_ONLY_REPORT="${RUNNER_TEMP}/gpu-only-report.json"
+          COMBINED_REPORT="${RUNNER_TEMP}/gpu-report.json"
+          COMBINED_REQS="${RUNNER_TEMP}/gpu-combined-reqs.txt"
+
+          python -m pip install --dry-run --ignore-installed --report "${GPU_ONLY_REPORT}" -r requirements-gpu.txt
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          parsed_gpu = req_helper.parse_requirements_tree([(Path("requirements-gpu.txt"), True)])
+          by_name = req_helper.validate_report_requirements(
+              runner_temp / "gpu-only-report.json",
+              parsed_gpu,
+              "requirements-gpu.txt",
+          )
+          pins = []
+          for pkg in ("torch", "torchvision"):
+              if pkg not in by_name:
+                  raise SystemExit(f"Pacote {pkg} ausente no relatorio de requirements-gpu.txt")
+              item = by_name[pkg]
+              version = item["metadata"]["version"]
+              url = item.get("download_info", {}).get("url", "")
+              if "+cu124" not in version or "cu124" not in url:
+                  raise SystemExit(f"{pkg} nao resolveu para wheel +cu124 (version={version}, url={url})")
+              pins.append(f"{pkg}=={version}")
+          pins_path = runner_temp / "gpu-cu124-pins.txt"
+          pins_path.write_text("\n".join(pins) + "\n", encoding="utf-8")
+
+          parsed_combined = req_helper.parse_requirements_tree(
+              [
+                  (Path("requirements-base.txt"), False),
+                  (Path("requirements-gpu.txt"), True),
+              ],
+              extra_constraint_paths=[pins_path],
+          )
+          combined_lines = [f"-c {cf}" for cf in parsed_combined.constraint_files]
+          combined_lines.extend(spec for _pkg, spec, _req in parsed_combined.direct_reqs)
+          (runner_temp / "gpu-combined-reqs.txt").write_text("\n".join(combined_lines) + "\n", encoding="utf-8")
+          PY
+
+          python -m pip install --dry-run --ignore-installed \
+            --index-url https://pypi.org/simple \
+            --extra-index-url https://download.pytorch.org/whl/cu124 \
+            --report "${COMBINED_REPORT}" \
+            -r "${COMBINED_REQS}"
+
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          parsed_combined = req_helper.parse_requirements_tree(
+              [
+                  (Path("requirements-base.txt"), False),
+                  (Path("requirements-gpu.txt"), True),
+              ],
+              extra_constraint_paths=[runner_temp / "gpu-cu124-pins.txt"],
+          )
+          by_name = req_helper.validate_report_requirements(
+              runner_temp / "gpu-report.json",
+              parsed_combined,
+              "requirements-base.txt + requirements-gpu.txt",
+          )
+          for pkg in ("torch", "torchvision"):
+              item = by_name[pkg]
+              version = item["metadata"]["version"]
+              url = item.get("download_info", {}).get("url", "")
+              if "+cu124" not in version or "cu124" not in url:
+                  raise SystemExit(f"{pkg} combinado nao preservou wheel +cu124 (version={version}, url={url})")
+              print(f"GPU+Base dry-run OK: {pkg}=={version} ({url})")
+          PY
+
+      - name: Validate requirements/base-py312.txt resolution (dry-run report)
+        if: steps.targets.outputs.validate_py312_base == 'true' && matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/base-py312-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements/base-py312.txt
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          n_pins, n_direct = req_helper.validate_lockfile_report(
+              Path("requirements/base-py312.txt"),
+              [(Path("requirements-base.txt"), False)],
+              runner_temp / "base-py312-report.json",
+          )
+          print(f"requirements/base-py312.txt validado ({n_pins} pins ativos exatos, {n_direct} diretos).")
+          PY
+
+      - name: Validate requirements/full-py312.txt resolution (dry-run report)
+        if: steps.targets.outputs.validate_py312_full == 'true' && matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/full-py312-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements/full-py312.txt
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(runner_temp))
+          import req_helper
+
+          n_pins, n_direct = req_helper.validate_lockfile_report(
+              Path("requirements/full-py312.txt"),
+              [
+                  (Path("requirements-base.txt"), False),
+                  (Path("requirements.txt"), False),
+              ],
+              runner_temp / "full-py312-report.json",
+          )
+          print(f"requirements/full-py312.txt validado ({n_pins} pins ativos exatos, {n_direct} diretos).")
+          PY
+
+      - name: Install PyTorch CPU-only from requirements.txt (when required)
+        if: steps.targets.outputs.needs_torch == 'true' || steps.targets.outputs.install_full_reqs == 'true'
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu \
-            'torch>=2.2,<3' 'torchvision>=0.17,<1'
+            -r "${RUNNER_TEMP}/reqs-torch.txt"
 
-      - name: Install HuggingFace / PEFT stack (when required)
-        if: steps.targets.outputs.needs_hf == 'true'
+      - name: Install full requirements.txt with CPU PyTorch constraints (when required)
+        if: steps.targets.outputs.install_full_reqs == 'true'
+        shell: bash
         run: |
-          python -m pip install \
-            'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1'
+          set -euo pipefail
+          python - <<'PY' > "${RUNNER_TEMP}/torch-cpu-constraints.txt"
+          import importlib.metadata as im
 
-      - name: Install Prophet (when required)
-        if: steps.targets.outputs.needs_prophet == 'true'
-        run: |
-          python -m pip install 'prophet>=1.1,<2'
+          for pkg in ("torch", "torchvision"):
+              print(f"{pkg}=={im.version(pkg)}")
+          PY
+          python -m pip install -c "${RUNNER_TEMP}/torch-cpu-constraints.txt" -r requirements.txt
 
-      - name: Install MLOps stack (when required)
-        if: steps.targets.outputs.needs_mlops == 'true'
-        run: |
-          python -m pip install \
-            'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+      - name: Install HuggingFace / PEFT stack from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_hf == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-hf.txt"
+
+      - name: Install Prophet from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_prophet == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-prophet.txt"
+
+      - name: Install MLOps stack from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_mlops == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-mlops.txt"
 
       - name: Register Jupyter kernel
         run: python -m ipykernel install --user --name python3
@@ -217,13 +870,49 @@ jobs:
           fi
 
       - name: Verify notebooks checkout remained clean
-        run: git diff --exit-code -- notebooks/
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATUS="$(git status --porcelain -- notebooks/)"
+          if [[ -n "${STATUS}" ]]; then
+            echo "Erro: alteracoes ou arquivos nao rastreados detectados em notebooks/:"
+            printf '%s\n' "${STATUS}"
+            exit 1
+          fi
 
       - name: Upload execution report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nb-run-report
+          name: nb-run-report-py${{ matrix.python-version }}
           path: .nb_run_report.jsonl
           include-hidden-files: true
           if-no-files-found: ignore
+
+  execute-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, execute]
+    if: always()
+    steps:
+      - name: Verify notebook execution gate
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_EXECUTE: ${{ needs.changes.outputs.run_execute }}
+          EXECUTE_RESULT: ${{ needs.execute.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=${CHANGES_RESULT} run_execute=${RUN_EXECUTE} execute=${EXECUTE_RESULT}"
+          if [[ "${CHANGES_RESULT}" != "success" ]]; then
+            echo "Erro: etapa de deteccao de mudancas falhou ou foi cancelada (${CHANGES_RESULT})."
+            exit 1
+          fi
+          if [[ "${RUN_EXECUTE}" == "true" && "${EXECUTE_RESULT}" == "success" ]]; then
+            echo "Execucao de notebooks aprovada."
+          elif [[ "${RUN_EXECUTE}" == "false" && "${EXECUTE_RESULT}" == "skipped" ]]; then
+            echo "Execucao de notebooks dispensada (PR fora de escopo)."
+          else
+            echo "Erro: combinacao invalida ou reprovada (changes=${CHANGES_RESULT}, run_execute=${RUN_EXECUTE}, execute=${EXECUTE_RESULT})."
+            exit 1
+          fi

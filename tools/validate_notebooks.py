@@ -2246,12 +2246,20 @@ README_MODULE_ROW_RE = re.compile(
 )
 
 
-def _consume_link_destination_and_title(text: str, pos: int) -> tuple[str, int] | None:
-    """Parse `(dest [title])` starting at '(' and return `(dest, next_pos)`."""
+def _normalize_ref_label(label: str) -> str:
+    """Normalize a Markdown link reference label per CommonMark §4.7 / §6.6."""
+    return " ".join(label.strip().split()).casefold()
+
+
+def _parse_dest_and_optional_title(
+    text: str,
+    pos: int,
+    *,
+    require_closing_paren: bool,
+) -> tuple[str, int] | None:
+    """Parse `<dest>` or `dest` plus optional `"..."`/`'...'`/`(...)` title."""
     n = len(text)
-    if pos >= n or text[pos] != "(":
-        return None
-    i = pos + 1
+    i = pos
     while i < n and text[i] in " \t":
         i += 1
     if i >= n:
@@ -2275,9 +2283,9 @@ def _consume_link_destination_and_title(text: str, pos: int) -> tuple[str, int] 
             if ch == "(":
                 paren_depth += 1
             elif ch == ")":
-                if paren_depth == 0:
+                if require_closing_paren and paren_depth == 0:
                     break
-                paren_depth -= 1
+                paren_depth = max(0, paren_depth - 1)
             i += 1
         dest = text[dest_start:i]
         if not dest:
@@ -2297,27 +2305,136 @@ def _consume_link_destination_and_title(text: str, pos: int) -> tuple[str, int] 
                 i += 1
                 break
             if ch == "\n":
-                return None
+                if require_closing_paren:
+                    return None
+                break
             i += 1
         else:
             return None
         while i < n and text[i] in " \t":
             i += 1
-    if i >= n or text[i] != ")":
+    if require_closing_paren:
+        if i >= n or text[i] != ")":
+            return None
+        return dest, i + 1
+    return dest, i
+
+
+def _consume_link_destination_and_title(text: str, pos: int) -> tuple[str, int] | None:
+    """Parse `(dest [title])` starting at '(' and return `(dest, next_pos)`."""
+    if pos >= len(text) or text[pos] != "(":
         return None
-    return dest, i + 1
+    return _parse_dest_and_optional_title(text, pos + 1, require_closing_paren=True)
 
 
-def _iter_markdown_links(text: str) -> list[tuple[bool, str, str]]:
-    """Extract markdown links `(is_image, label, target)`, supporting nested images and `<...>`/titles."""
+def _parse_reference_definitions(text_no_fences: str) -> dict[str, str]:
+    """Extract CommonMark reference link definitions `[label]: dest [title]`."""
+    defs: dict[str, str] = {}
+    lines = text_no_fences.splitlines()
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        stripped_leading = line.lstrip(" ")
+        leading_spaces = len(line) - len(stripped_leading)
+        if leading_spaces <= 3 and stripped_leading.startswith("["):
+            # Find unescaped ']:' on this line
+            j = 1
+            found_colon = -1
+            while j < len(stripped_leading):
+                ch = stripped_leading[j]
+                if ch == "\\" and j + 1 < len(stripped_leading):
+                    j += 2
+                    continue
+                if ch == "[":
+                    break
+                if ch == "]":
+                    if j + 1 < len(stripped_leading) and stripped_leading[j + 1] == ":":
+                        found_colon = j
+                    break
+                j += 1
+            if found_colon > 1:
+                raw_label = stripped_leading[1:found_colon]
+                norm_label = _normalize_ref_label(raw_label)
+                rest = stripped_leading[found_colon + 2 :]
+                if not rest.strip() and i + 1 < n:
+                    # Destination may appear on the immediately following line
+                    next_rest = lines[i + 1].lstrip(" \t")
+                    parsed = _parse_dest_and_optional_title(
+                        next_rest, 0, require_closing_paren=False
+                    )
+                    if parsed is not None and parsed[1] == len(next_rest):
+                        if norm_label and norm_label not in defs:
+                            defs[norm_label] = parsed[0]
+                        i += 2
+                        continue
+                else:
+                    parsed = _parse_dest_and_optional_title(
+                        rest, 0, require_closing_paren=False
+                    )
+                    if parsed is not None and parsed[1] == len(rest):
+                        if norm_label and norm_label not in defs:
+                            defs[norm_label] = parsed[0]
+                        i += 1
+                        continue
+        i += 1
+    return defs
+
+
+def _iter_markdown_links(
+    text: str,
+    ref_defs: dict[str, str] | None = None,
+) -> list[tuple[bool, str, str]]:
+    """Extract inline and reference markdown links `(is_image, label, target)`."""
     links: list[tuple[bool, str, str]] = []
     n = len(text)
+
+    def _find_matching_bracket(open_pos: int, limit: int) -> int:
+        depth = 1
+        k = open_pos + 1
+        while k < limit and depth > 0:
+            if text[k] == "\\" and k + 1 < limit:
+                k += 2
+                continue
+            if text[k] == "[":
+                depth += 1
+            elif text[k] == "]":
+                depth -= 1
+                if depth == 0:
+                    return k
+            k += 1
+        return -1
 
     def _scan(start_idx: int, end_idx: int) -> None:
         i = start_idx
         while i < end_idx:
             if text[i] == "\\" and i + 1 < end_idx:
                 i += 2
+                continue
+            if text[i] == "`":
+                tick_end = i
+                while tick_end < end_idx and text[tick_end] == "`":
+                    tick_end += 1
+                tick_len = tick_end - i
+                k = tick_end
+                closed_at = -1
+                while k < end_idx:
+                    if text[k] == "\n" and k + 1 < end_idx and text[k + 1] == "\n":
+                        break
+                    if text[k] == "`":
+                        m = k
+                        while m < end_idx and text[m] == "`":
+                            m += 1
+                        if m - k == tick_len:
+                            closed_at = m
+                            break
+                        k = m
+                    else:
+                        k += 1
+                if closed_at != -1:
+                    i = closed_at
+                    continue
+                i = tick_end
                 continue
             is_image = False
             bracket_open = -1
@@ -2329,21 +2446,8 @@ def _iter_markdown_links(text: str) -> list[tuple[bool, str, str]]:
             if bracket_open == -1:
                 i += 1
                 continue
-            # Find matching ']' allowing nested [...] (e.g. [![badge](url)](target))
-            depth = 1
-            j = bracket_open + 1
-            while j < end_idx and depth > 0:
-                if text[j] == "\\" and j + 1 < end_idx:
-                    j += 2
-                    continue
-                if text[j] == "[":
-                    depth += 1
-                elif text[j] == "]":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                j += 1
-            if depth != 0:
+            j = _find_matching_bracket(bracket_open, end_idx)
+            if j == -1:
                 i += 1
                 continue
             label = text[bracket_open + 1 : j]
@@ -2354,14 +2458,39 @@ def _iter_markdown_links(text: str) -> list[tuple[bool, str, str]]:
                 if "![" in label or "[" in label:
                     _scan(bracket_open + 1, j)
                 i = next_pos
-            else:
-                i = bracket_open + 1
+                continue
+            if ref_defs:
+                # Full `[text][label]` or collapsed `[label][]` reference link
+                if j + 1 < end_idx and text[j + 1] == "[":
+                    ref_end = _find_matching_bracket(j + 1, end_idx)
+                    if ref_end != -1:
+                        ref_label = text[j + 2 : ref_end] or label
+                        norm = _normalize_ref_label(ref_label)
+                        if norm in ref_defs:
+                            links.append((is_image, label, ref_defs[norm]))
+                            if "![" in label or "[" in label:
+                                _scan(bracket_open + 1, j)
+                            i = ref_end + 1
+                            continue
+                # Shortcut `[label]` reference link (avoid matching `[label]:` definitions)
+                if not (j + 1 < end_idx and text[j + 1] == ":"):
+                    norm = _normalize_ref_label(label)
+                    if norm in ref_defs:
+                        links.append((is_image, label, ref_defs[norm]))
+                        if "![" in label or "[" in label:
+                            _scan(bracket_open + 1, j)
+                        i = j + 1
+                        continue
+            i = bracket_open + 1
 
     _scan(0, n)
     return links
 
 
-def _parse_readme_catalog_rows(text: str) -> list[tuple[str, str, str, str]]:
+def _parse_readme_catalog_rows(
+    text: str,
+    ref_defs: dict[str, str] | None = None,
+) -> list[tuple[str, str, str, str]]:
     """Parse catalog table rows `| [`name.ipynb`](rel) | [![Open In Colab](...)](url) | cells | ... |`."""
     rows: list[tuple[str, str, str, str]] = []
     for line in text.splitlines():
@@ -2371,8 +2500,8 @@ def _parse_readme_catalog_rows(text: str) -> list[tuple[str, str, str, str]]:
         cols = [c.strip() for c in stripped.strip("|").split("|")]
         if len(cols) < 3 or not cols[2].isdigit():
             continue
-        nb_links = [lnk for lnk in _iter_markdown_links(cols[0]) if not lnk[0]]
-        colab_links = [lnk for lnk in _iter_markdown_links(cols[1]) if not lnk[0]]
+        nb_links = [lnk for lnk in _iter_markdown_links(cols[0], ref_defs) if not lnk[0]]
+        colab_links = [lnk for lnk in _iter_markdown_links(cols[1], ref_defs) if not lnk[0]]
         if not nb_links or not colab_links:
             continue
         label_raw = nb_links[0][1].strip()
@@ -2395,12 +2524,21 @@ def validate_readme(notebooks: list[Path]) -> list[str]:
     text = readme_path.read_text(encoding="utf-8")
     errors: list[str] = []
 
-    for _is_image, _label, target in _iter_markdown_links(text):
+    text_no_fences = _strip_markdown_fences(text)
+    ref_defs = _parse_reference_definitions(text_no_fences)
+    seen_targets: list[str] = [
+        target for _is_image, _label, target in _iter_markdown_links(text_no_fences, ref_defs)
+    ]
+    seen_targets.extend(ref_defs.values())
+
+    checked_local_targets: set[str] = set()
+    for target in seen_targets:
         if target.startswith(("http://", "https://", "mailto:", "#")):
             continue
         target_rel = target.split("#", 1)[0]
-        if not target_rel:
+        if not target_rel or target_rel in checked_local_targets:
             continue
+        checked_local_targets.add(target_rel)
         resolved = (ROOT / target_rel).resolve()
         try:
             resolved.relative_to(ROOT.resolve())
@@ -2456,7 +2594,7 @@ def validate_readme(notebooks: list[Path]) -> list[str]:
                 f"README.md: module {folder!r} declares {declared_count} notebooks, actual={actual_count}"
             )
 
-    catalog_rows = _parse_readme_catalog_rows(text)
+    catalog_rows = _parse_readme_catalog_rows(text_no_fences, ref_defs)
     if catalog_rows or "## Catálogo dos Notebooks" in text:
         seen_rels: set[str] = set()
         expected_set = set(expected_rels)

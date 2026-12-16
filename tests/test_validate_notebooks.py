@@ -2291,6 +2291,49 @@ class ValidateReadmeTestCase(unittest.TestCase):
         self.assertTrue(any("docs/missing_img.png" in e for e in errors_nested), errors_nested)
         self.assertTrue(any("docs/missing_outer.md" in e for e in errors_nested), errors_nested)
 
+    def test_reference_links_and_fenced_definitions(self) -> None:
+        # Broken reference-style link: [Guia quebrado][guia] + [guia]: docs/inexistente.md
+        broken_ref = self.valid_readme + "\nVeja [Guia quebrado][guia].\n\n[guia]: docs/inexistente.md\n"
+        errors_broken = self._run_readme(broken_ref)
+        self.assertTrue(
+            any("broken local link 'docs/inexistente.md'" in e for e in errors_broken),
+            errors_broken,
+        )
+
+        # Broken collapsed/shortcut reference link with title in parens/single quotes
+        for def_line in (
+            "[guia]: docs/inexistente2.md 'Titulo'\n",
+            "[guia]: <docs/inexistente 3.md> (Titulo)\n",
+        ):
+            with self.subTest(def_line=def_line):
+                errors_col = self._run_readme(self.valid_readme + "\nVeja [guia][].\n\n" + def_line)
+                self.assertTrue(any("broken local link" in e for e in errors_col), errors_col)
+
+        # Valid case-insensitive / whitespace-normalized reference link with <...> and title
+        valid_ref = (
+            self.valid_readme
+            + "\nVeja [Guia valido][Guia  Geral] e [CONTRIBUTING.md].\n\n"
+            + '[guia geral]: <README.md> "Titulo"\n'
+            + "[contributing.md]: CONTRIBUTING.md 'Contrib'\n"
+        )
+        self.assertEqual(self._run_readme(valid_ref), [])
+        resolved_refs = vn._iter_markdown_links(
+            "Veja [Guia valido][Guia  Geral] e [CONTRIBUTING.md].",
+            vn._parse_reference_definitions('[guia geral]: <README.md> "Titulo"\n[contributing.md]: CONTRIBUTING.md'),
+        )
+        self.assertEqual(
+            resolved_refs,
+            [(False, "Guia valido", "README.md"), (False, "CONTRIBUTING.md", "CONTRIBUTING.md")],
+        )
+
+        # Reference definitions inside backtick or tilde fenced blocks must be ignored
+        fenced_defs = (
+            self.valid_readme
+            + "\n```markdown\n[Guia][guia]\n[guia]: docs/inexistente.md\n```\n"
+            + "\n~~~\n[guia2]: docs/inexistente_tilde.md\n~~~\n"
+        )
+        self.assertEqual(self._run_readme(fenced_defs), [])
+
     def test_mismatched_totals_and_module_count_rejected(self) -> None:
         bad_nbs = self.valid_readme.replace("**Notebooks:** 1", "**Notebooks:** 99")
         self.assertTrue(any("declared Notebooks=99, actual=1" in e for e in self._run_readme(bad_nbs)))

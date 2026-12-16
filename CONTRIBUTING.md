@@ -20,7 +20,7 @@ módulo afetado e como ele se encaixa no currículo.
 
 ## Ambiente local
 
-Clone o repositório com `--depth 1` (evita baixar os cerca de 146 MB do histórico completo) e entre na pasta:
+Clone o repositório com `--depth 1` (evita baixar o histórico completo do repositório) e entre na pasta:
 
 ```bash
 git clone --depth 1 https://github.com/guifav/math-statistics-for-ai.git
@@ -53,7 +53,7 @@ Escolha o perfil de instalação:
 python -m pip install -r requirements.txt
 ```
 
-- Ambiente leve (32/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
+- Ambiente leve (33/58 notebooks, sem PyTorch/HF/Prophet/MLOps):
 
 ```bash
 python -m pip install -r requirements-base.txt

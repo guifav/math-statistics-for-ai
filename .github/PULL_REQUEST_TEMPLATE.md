@@ -17,6 +17,7 @@ Explique o problema, melhoria ou objetivo educacional.
 ## Checklist
 
 - [ ] Rodei `python3 tools/validate_notebooks.py`
+- [ ] Rodei `python3 -m unittest discover -s tests -v`
 - [ ] Reexecutei os notebooks afetados de ponta a ponta (outputs e `execution_count` sequenciais preservados, sem outputs de erro)
 - [ ] Mantive células `exercise` (sem `solution`) sem outputs e sem `execution_count`
 - [ ] Usei `TAREFA DO ALUNO` para enunciados de exercício

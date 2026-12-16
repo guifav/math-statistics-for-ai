@@ -4,19 +4,21 @@
 # e depois torch/torchvision com --index-url https://download.pytorch.org/whl/cpu.
 
 -r requirements-base.txt
-torch>=2.2,<3
-torchvision>=0.17,<1
+torch>=2.3,<3
+torchvision>=0.18,<1
 
 # Stack NLP / Generative AI / Fine-Tuning (Modulos 05B e 05C: transformers, tokenizers e LoRA/PEFT)
-transformers>=4.40,<6
+transformers>=4.43,<6
 tokenizers>=0.19,<1
-peft>=0.12,<1
+peft>=0.22,<1
+packaging>=24,<27
 
 # Stack Series Temporais avancado (Modulo 05D: Prophet)
-prophet>=1.1,<2
+prophet>=1.1.6,<2
 
-# Stack MLOps (Modulo 06: APIs, tracking, model registry e serializacao segura)
+# Stack MLOps (Modulo 06: APIs, validacao de contratos, tracking, model registry e serializacao segura)
 fastapi>=0.115,<1
+pydantic>=2,<3
 httpx>=0.27,<1
 mlflow>=3.17,<4
-skops>=0.10,<1
+skops>=0.14,<1

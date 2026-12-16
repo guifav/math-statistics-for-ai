@@ -44,7 +44,7 @@ Você não precisa seguir os 58 notebooks em ordem linear. Escolha a trilha mais
 |---|---|---|
 | **Base Matemática e Estatística** (entender a mecânica dos algoritmos) | `00-matematica` (`0_1`–`0_8`) -> `01-estatistica` (`1_1`–`1_5`) | Google Colab ou `requirements-base.txt` (sem PyTorch) |
 | **Dados e Machine Learning Clássico** (análise, SQL, APIs e modelos tabulares) | `02-data-science` (`2_1`–`2_4`) -> `03-machine-learning` (`3_0`–`3_6`) -> `05D` (`5D_1`, `5D_3`) | Google Colab ou `requirements-base.txt` (sem PyTorch) |
-| **Deep Learning, Visão, NLP e GenAI / LLMs** (PyTorch, Transformers, RAG e LoRA) | `00` (`0_2`, `0_3`, `0_4`, `0_8`) -> `04-deep-learning` (`4_1`–`4_5`) -> `05A` (CV), `05B` (NLP/LLMs/RAG) ou `05C` (GenAI/LoRA/CLIP) | Google Colab ou `requirements.txt` completo |
+| **Deep Learning, Visão, NLP e GenAI / LLMs** (PyTorch, Transformers, RAG e LoRA) | `00` (`0_2`, `0_3`, `0_4`, `0_8`) -> `04-deep-learning` (`4_1`–`4_6`) -> `05A` (CV), `05B` (NLP/LLMs/RAG) ou `05C` (GenAI/LoRA/CLIP) | Google Colab ou `requirements.txt` completo |
 | **Séries Temporais e MLOps em Produção** (previsão, deploy, tracking e pipelines) | `01` (`1_2`, `1_4`) -> `05D-series-temporais` (`5D_1`–`5D_4`) -> `06-mlops` (`6_1`–`6_4`) | Google Colab ou `requirements.txt` completo |
 
 ## Como Usar
@@ -67,9 +67,19 @@ cd math-statistics-for-ai
 
 Use **Python 3.11 ou 3.12** (versões suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
+- **Linux / macOS (bash/zsh):**
+
 ```bash
-python3.12 -m venv .venv
+python3.12 -m venv .venv   # ou python3.11 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+- **Windows (PowerShell):**
+
+```powershell
+py -3.12 -m venv .venv    # ou py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 ```
 
@@ -91,8 +101,8 @@ python -m pip install -r requirements-base.txt
 
 ```bash
 python -m pip install -r requirements-base.txt
-python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'torch>=2.3,<3' 'torchvision>=0.18,<1' --index-url https://download.pytorch.org/whl/cpu
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -100,8 +110,16 @@ python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
+
+- Resolução reproduzível para Python 3.12 (gerada com `uv pip compile --universal --python-version 3.12`): use `requirements/base-py312.txt` (ambiente leve) ou `requirements/full-py312.txt` (ambiente completo) para instalar exatamente as mesmas versões transitivas testadas:
+
+```bash
+python -m pip install -r requirements/full-py312.txt
+```
+
+> **Dependências opcionais:** `plotly` é opcional e fica fora de `requirements-base.txt` e `requirements.txt` (`2_1_python_data_science.ipynb` usa Matplotlib estático localmente quando `plotly` não está instalado e Plotly interativo no Colab ou com `pip install plotly`). `umap-learn` também não integra os `requirements*.txt` (`3_6_reducao_dimensionalidade.ipynb` apresenta visão conceitual de UMAP).
 
 Depois, abra o Jupyter Lab:
 
@@ -161,7 +179,7 @@ python3 -m unittest discover -s tests -v
 | [`3_3_arvores_ensemble.ipynb`](notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/03-machine-learning/3_3_arvores_ensemble.ipynb) | 41 | Decision trees, bagging, Random Forest, AdaBoost, Gradient Boosting e trade-offs. |
 | [`3_4_svm_kernel.ipynb`](notebooks/03-machine-learning/3_4_svm_kernel.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/03-machine-learning/3_4_svm_kernel.ipynb) | 40 | Margens, vetores de suporte, kernels, gamma, C e classificação não linear. |
 | [`3_5_clustering.ipynb`](notebooks/03-machine-learning/3_5_clustering.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/03-machine-learning/3_5_clustering.ipynb) | 38 | K-Means, DBSCAN, clustering hierárquico, GMM e avaliação de clusters. |
-| [`3_6_reducao_dimensionalidade.ipynb`](notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb) | 38 | Maldição da dimensionalidade, PCA, t-SNE, UMAP, interpretação e visualização. |
+| [`3_6_reducao_dimensionalidade.ipynb`](notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb) | 38 | Maldição da dimensionalidade, PCA, t-SNE, visão conceitual de UMAP, interpretação e visualização. |
 
 ### 04 - Deep Learning
 
@@ -184,7 +202,7 @@ python3 -m unittest discover -s tests -v
 | [`5A_2_classificacao_imagens.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb) | 35 | Transfer learning, training recipes, loss functions, desbalanceamento, métricas e calibração. |
 | [`5A_3_deteccao_objetos.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_3_deteccao_objetos.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/05-dominios-aplicados/05A-computer-vision/5A_3_deteccao_objetos.ipynb) | 44 | Bounding boxes, IoU, NMS, anchor boxes, YOLO, R-CNN e métricas de detecção. |
 | [`5A_4_segmentacao.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_4_segmentacao.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/05-dominios-aplicados/05A-computer-vision/5A_4_segmentacao.ipynb) | 40 | Segmentação semântica, instance segmentation, panoptic segmentation, U-Net e métricas. |
-| [`5A_5_vision_transformers.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb) | 37 | Patches, self-attention visual, ViT, Swin, DETR e modelos vision-language. |
+| [`5A_5_vision_transformers.ipynb`](notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/05-dominios-aplicados/05A-computer-vision/5A_5_vision_transformers.ipynb) | 37 | Patches, self-attention visual, ViT, DeiT, Swin, MAE, self-supervised learning, CLIP e foundation models (SAM). |
 
 #### 05B - NLP
 
@@ -226,7 +244,7 @@ python3 -m unittest discover -s tests -v
 | [`6_1_deploy_modelos.ipynb`](notebooks/06-mlops/6_1_deploy_modelos.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/06-mlops/6_1_deploy_modelos.ipynb) | 26 | Serialização, API, contratos, versionamento, health checks e preparação para produção. |
 | [`6_2_mlflow_tracking.ipynb`](notebooks/06-mlops/6_2_mlflow_tracking.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/06-mlops/6_2_mlflow_tracking.ipynb) | 25 | Experimentos, parâmetros, métricas, artifacts, model registry e comparação de runs. |
 | [`6_3_monitoramento_drift.ipynb`](notebooks/06-mlops/6_3_monitoramento_drift.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/06-mlops/6_3_monitoramento_drift.ipynb) | 24 | Data drift, concept drift, PSI, KS test, thresholds, alertas e retraining. |
-| [`6_4_pipelines_automatizados.ipynb`](notebooks/06-mlops/6_4_pipelines_automatizados.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/06-mlops/6_4_pipelines_automatizados.ipynb) | 23 | CI/CD, testes, orquestração, feature stores, DVC e pipelines end-to-end. |
+| [`6_4_pipelines_automatizados.ipynb`](notebooks/06-mlops/6_4_pipelines_automatizados.ipynb) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/06-mlops/6_4_pipelines_automatizados.ipynb) | 23 | CI/CD, testes, orquestração DAG, quality gates, MLflow registry, princípio do DVC e pipelines end-to-end. |
 
 ## Política de Exercícios
 
@@ -240,8 +258,9 @@ Os notebooks combinam aula, prática guiada e soluções executáveis. Para evit
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack científico comum (32/58 notebooks, com Jupyter e sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack NLP/Generative AI (`transformers`, `tokenizers`, `peft`), `prophet` e o stack MLOps (`fastapi`, `httpx`, `mlflow`, `skops`) via PyPI padrão (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o índice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`.
+- `requirements-base.txt` define o stack científico comum (32/58 notebooks, com Jupyter, `nbformat`, `nbclient` e `joblib`, sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack NLP/Generative AI (`transformers`, `tokenizers`, `peft>=0.22,<1`, `packaging`), `prophet>=1.1.6,<2` e o stack MLOps (`fastapi`, `pydantic>=2,<3`, `httpx`, `mlflow`, `skops`) via PyPI padrão (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o índice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`. As resoluções reproduzíveis para Python 3.12 ficam em `requirements/base-py312.txt` e `requirements/full-py312.txt` (geradas com `uv pip compile --universal --python-version 3.12`).
 - `.github/workflows/validate.yml` executa a validação leve e a suíte unitária (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
+- `.github/workflows/execute-notebooks.yml` roda em pull requests que alteram `notebooks/**/*.ipynb`, `requirements*.txt`, `tools/run_notebooks.py`, `tests/**` ou o próprio workflow (executando a suíte unitária completa com `nbclient` e os notebooks alterados via `tools/run_notebooks.py --strict --no-write`, ou um smoke test mínimo quando nenhum notebook foi alterado) e também aceita disparo manual via `workflow_dispatch` por módulo ou currículo completo.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.
 - `LICENSE` define a licença MIT para o material deste repositório.
 

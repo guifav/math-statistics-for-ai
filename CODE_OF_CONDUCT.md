@@ -26,5 +26,5 @@ pull requests que violem este código. Em casos graves ou recorrentes, também
 podem restringir a participação no projeto.
 
 Para reportar um problema de conduta, entre em contato com o mantenedor do
-repositório. Relatos serão avaliados com discrição e foco em restaurar um
-ambiente seguro de colaboração.
+repositório pelo e-mail `contact@guifav.dev`. Relatos serão avaliados com
+discrição e foco em restaurar um ambiente seguro de colaboração.

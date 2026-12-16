@@ -2,12 +2,6 @@ name: Execute changed notebooks
 
 on:
   pull_request:
-    paths:
-      - "notebooks/**/*.ipynb"
-      - "requirements*.txt"
-      - "tools/run_notebooks.py"
-      - "tests/**"
-      - ".github/workflows/execute-notebooks.yml"
   workflow_dispatch:
     inputs:
       module:
@@ -38,20 +32,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  execute:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_execute: ${{ steps.detect.outputs.run_execute }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Detect changed paths
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "run_execute=true" >> "${GITHUB_OUTPUT}"
+            echo "Workflow dispatch: execucao obrigatoria."
+            exit 0
+          fi
+
+          CHANGED_FILE="${RUNNER_TEMP}/changed_files.nul"
+          git diff -z --name-only --diff-filter=ACMRD "origin/${BASE_REF}...HEAD" > "${CHANGED_FILE}"
+
+          RUN_EXECUTE="false"
+          while IFS= read -r -d '' changed; do
+            if [[ "${changed}" =~ ^notebooks/.*\.ipynb$ \
+               || "${changed}" =~ ^requirements[^/]*\.txt$ \
+               || "${changed}" =~ ^requirements/[^/]+\.txt$ \
+               || "${changed}" == "tools/run_notebooks.py" \
+               || "${changed}" =~ ^tests/ \
+               || "${changed}" == ".github/workflows/execute-notebooks.yml" ]]; then
+              RUN_EXECUTE="true"
+              break
+            fi
+          done < "${CHANGED_FILE}"
+
+          echo "run_execute=${RUN_EXECUTE}" >> "${GITHUB_OUTPUT}"
+          echo "Execucao de notebooks necessaria: ${RUN_EXECUTE}"
+
+  execute:
+    needs: [changes]
+    if: needs.changes.outputs.run_execute == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          python-version: "3.12"
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: |
+            requirements*.txt
+            requirements/*.txt
 
       - name: Resolve target notebooks and dependencies
         id: targets
@@ -64,28 +113,96 @@ jobs:
           set -euo pipefail
           TARGET_FILE="${RUNNER_TEMP}/target_notebooks.nul"
           : > "${TARGET_FILE}"
+
+          # Neon A42: 4_5[4] e 5A_1[4] importam torch incondicionalmente; 5A_2[3] importa torch/torchvision.
+          # Manter os tres em TORCH_REGEX ate que #87/#88 eventualmente alterem esses imports.
           TORCH_REGEX='(^|/)(4_1_fundamentos_redes_neurais|4_2_arquiteturas_deep|4_3_treinamento_deep|4_4_transfer_learning|4_5_aceleracao_hardware|5A_1_cnn_fundamentos|5A_2_classificacao_imagens|5A_3_deteccao_objetos|5A_4_segmentacao|5A_5_vision_transformers|5B_2_word_embeddings|5B_3_rnn_lstm_nlp|5B_4_transformers_bert|5B_5_large_language_models|5B_6_rag_aplicacoes_llm_parte1|5B_6_rag_aplicacoes_llm_parte2|5C_1_gans|5C_2_vaes|5C_3_diffusion_models_parte1|5C_3_diffusion_models_parte2|5C_4_finetuning_generativo|5C_5_multimodal_ai|5D_4_dl_series_temporais)\.ipynb$'
           HF_REGEX='(^|/)(5B_4_transformers_bert|5B_5_large_language_models|5C_4_finetuning_generativo)\.ipynb$'
           PROPHET_REGEX='(^|/)(5D_2_arima_prophet)\.ipynb$'
-          MLOPS_REGEX='(^|/)notebooks/06-mlops/.*\.ipynb$'
+          # Neon A55: 6_3_monitoramento_drift usa apenas stack base (scipy/sklearn/matplotlib).
+          MLOPS_REGEX='(^|/)notebooks/06-mlops/(6_1_deploy_modelos|6_2_mlflow_tracking|6_4_pipelines_automatizados)\.ipynb$'
+
           NEEDS_TORCH="false"
           NEEDS_HF="false"
           NEEDS_PROPHET="false"
           NEEDS_MLOPS="false"
+          INSTALL_FULL_REQS="false"
+          VALIDATE_GPU_REQS="false"
+          VALIDATE_BASE_LOCK="false"
           TARGET_MODE=""
           TARGET_MODULE=""
 
+          add_target() {
+            local path="$1"
+            if [[ -f "${path}" ]]; then
+              printf '%s\0' "${path}" >> "${TARGET_FILE}"
+            fi
+          }
+
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            CHANGED_NBS="${RUNNER_TEMP}/changed_notebooks.nul"
+            CHANGED_REQS="${RUNNER_TEMP}/changed_requirements.nul"
+            git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb' > "${CHANGED_NBS}"
+            git diff -z --name-only --diff-filter=ACMRD "origin/${BASE_REF}...HEAD" -- 'requirements*.txt' 'requirements/*.txt' > "${CHANGED_REQS}"
+
             while IFS= read -r -d '' nb; do
-              if [[ -n "${nb}" && -f "${nb}" ]]; then
-                printf '%s\0' "${nb}" >> "${TARGET_FILE}"
+              if [[ -n "${nb}" ]]; then
+                add_target "${nb}"
               fi
-            done < <(git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb')
+            done < "${CHANGED_NBS}"
+
+            if [[ -s "${CHANGED_REQS}" ]]; then
+              while IFS= read -r -d '' req_file; do
+                case "${req_file}" in
+                  requirements.txt|requirements/full-py312.txt)
+                    INSTALL_FULL_REQS="true"
+                    VALIDATE_GPU_REQS="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb"
+                    add_target "notebooks/06-mlops/6_1_deploy_modelos.ipynb"
+                    add_target "notebooks/06-mlops/6_2_mlflow_tracking.ipynb"
+                    ;;
+                  requirements-gpu.txt)
+                    VALIDATE_GPU_REQS="true"
+                    NEEDS_TORCH="true"
+                    add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
+                    ;;
+                  requirements-base.txt|requirements/base-py312.txt)
+                    if [[ "${req_file}" == "requirements/base-py312.txt" ]]; then
+                      VALIDATE_BASE_LOCK="true"
+                    fi
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    ;;
+                  *)
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    ;;
+                esac
+              done < "${CHANGED_REQS}"
+            fi
 
             if [[ ! -s "${TARGET_FILE}" ]]; then
-              echo "Nenhum notebook alterado neste PR; executando smoke test minimo."
-              printf '%s\0' "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb" > "${TARGET_FILE}"
+              echo "Nenhum notebook ou arquivo de dependencias alterado neste PR; executando smoke test minimo."
+              add_target "notebooks/00-matematica/0_1_pre_calculo_funcoes_ml_parte1.ipynb"
             fi
+
+            DEDUP_FILE="${RUNNER_TEMP}/target_notebooks_dedup.nul"
+            : > "${DEDUP_FILE}"
+            declare -A seen=()
+            while IFS= read -r -d '' nb; do
+              if [[ -n "${nb}" && -z "${seen[${nb}]+x}" ]]; then
+                seen["${nb}"]=1
+                printf '%s\0' "${nb}" >> "${DEDUP_FILE}"
+              fi
+            done < "${TARGET_FILE}"
+            mv "${DEDUP_FILE}" "${TARGET_FILE}"
 
             while IFS= read -r -d '' nb; do
               if [[ "${nb}" =~ ${TORCH_REGEX} ]]; then
@@ -105,6 +222,7 @@ jobs:
           else
             TARGET_MODULE="${INPUT_MODULE:-00-matematica}"
             if [[ "${TARGET_MODULE}" == "all" ]]; then
+              INSTALL_FULL_REQS="true"
               NEEDS_TORCH="true"
               NEEDS_HF="true"
               NEEDS_PROPHET="true"
@@ -133,12 +251,18 @@ jobs:
           {
             echo "mode=${TARGET_MODE}"
             echo "module=${TARGET_MODULE}"
+            echo "install_full_reqs=${INSTALL_FULL_REQS}"
+            echo "validate_gpu_reqs=${VALIDATE_GPU_REQS}"
+            echo "validate_base_lock=${VALIDATE_BASE_LOCK}"
             echo "needs_torch=${NEEDS_TORCH}"
             echo "needs_hf=${NEEDS_HF}"
             echo "needs_prophet=${NEEDS_PROPHET}"
             echo "needs_mlops=${NEEDS_MLOPS}"
           } >> "${GITHUB_OUTPUT}"
           echo "Target mode: ${TARGET_MODE}"
+          echo "Install full requirements.txt (CPU PyTorch): ${INSTALL_FULL_REQS}"
+          echo "Validate requirements-gpu.txt (dry-run cu124): ${VALIDATE_GPU_REQS}"
+          echo "Validate requirements/base-py312.txt (dry-run): ${VALIDATE_BASE_LOCK}"
           echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
           echo "Needs HuggingFace/PEFT stack: ${NEEDS_HF}"
           echo "Needs Prophet: ${NEEDS_PROPHET}"
@@ -150,33 +274,90 @@ jobs:
             done < "${TARGET_FILE}"
           fi
 
+      - name: Extract optional dependency specs from requirements.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          lines = Path("requirements.txt").read_text(encoding="utf-8").splitlines()
+
+          torch_pkgs = {"torch", "torchvision"}
+          hf_pkgs = {"transformers", "tokenizers", "peft", "packaging"}
+          prophet_pkgs = {"prophet"}
+          mlops_pkgs = {"fastapi", "pydantic", "httpx", "mlflow", "skops"}
+
+          torch_specs, hf_specs, prophet_specs, mlops_specs, other_specs = [], [], [], [], []
+          for raw in lines:
+              spec = raw.split("#", 1)[0].strip()
+              if not spec or spec.startswith("-r ") or spec.startswith("--"):
+                  continue
+              m = re.match(r"^([A-Za-z0-9_.-]+)", spec)
+              if not m:
+                  other_specs.append(spec)
+                  continue
+              pkg = m.group(1).lower().replace("_", "-")
+              if pkg in torch_pkgs:
+                  torch_specs.append(spec)
+              else:
+                  other_specs.append(spec)
+                  if pkg in hf_pkgs:
+                      hf_specs.append(spec)
+                  elif pkg in prophet_pkgs:
+                      prophet_specs.append(spec)
+                  elif pkg in mlops_pkgs:
+                      mlops_specs.append(spec)
+
+          for name, items in [
+              ("reqs-torch.txt", torch_specs),
+              ("reqs-hf.txt", hf_specs),
+              ("reqs-prophet.txt", prophet_specs),
+              ("reqs-mlops.txt", mlops_specs),
+              ("reqs-full-nontorch.txt", other_specs),
+          ]:
+              if not items:
+                  raise SystemExit(f"Grupo vazio ao extrair specs de requirements.txt: {name}")
+              (runner_temp / name).write_text("\n".join(items) + "\n", encoding="utf-8")
+          PY
+
       - name: Install base dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-base.txt
 
-      - name: Install PyTorch CPU-only (when required)
-        if: steps.targets.outputs.needs_torch == 'true'
+      - name: Validate requirements-gpu.txt resolution (dry-run cu124)
+        if: steps.targets.outputs.validate_gpu_reqs == 'true'
+        run: python -m pip install --dry-run -r requirements-gpu.txt
+
+      - name: Validate requirements/base-py312.txt resolution (dry-run)
+        if: steps.targets.outputs.validate_base_lock == 'true' && matrix.python-version == '3.12'
+        run: python -m pip install --dry-run -r requirements/base-py312.txt
+
+      - name: Install PyTorch CPU-only from requirements.txt (when required)
+        if: steps.targets.outputs.needs_torch == 'true' || steps.targets.outputs.install_full_reqs == 'true'
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu \
-            'torch>=2.2,<3' 'torchvision>=0.17,<1'
+            -r "${RUNNER_TEMP}/reqs-torch.txt"
 
-      - name: Install HuggingFace / PEFT stack (when required)
-        if: steps.targets.outputs.needs_hf == 'true'
-        run: |
-          python -m pip install \
-            'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1'
+      - name: Install full non-torch requirements from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-full-nontorch.txt"
 
-      - name: Install Prophet (when required)
-        if: steps.targets.outputs.needs_prophet == 'true'
-        run: |
-          python -m pip install 'prophet>=1.1,<2'
+      - name: Install HuggingFace / PEFT stack from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_hf == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-hf.txt"
 
-      - name: Install MLOps stack (when required)
-        if: steps.targets.outputs.needs_mlops == 'true'
-        run: |
-          python -m pip install \
-            'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+      - name: Install Prophet from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_prophet == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-prophet.txt"
+
+      - name: Install MLOps stack from requirements.txt (when required)
+        if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_mlops == 'true'
+        run: python -m pip install -r "${RUNNER_TEMP}/reqs-mlops.txt"
 
       - name: Register Jupyter kernel
         run: python -m ipykernel install --user --name python3
@@ -217,13 +398,54 @@ jobs:
           fi
 
       - name: Verify notebooks checkout remained clean
-        run: git diff --exit-code -- notebooks/
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATUS="$(git status --porcelain -- notebooks/)"
+          if [[ -n "${STATUS}" ]]; then
+            echo "Erro: alteracoes ou arquivos nao rastreados detectados em notebooks/:"
+            printf '%s\n' "${STATUS}"
+            exit 1
+          fi
 
       - name: Upload execution report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nb-run-report
+          name: nb-run-report-py${{ matrix.python-version }}
           path: .nb_run_report.jsonl
           include-hidden-files: true
           if-no-files-found: ignore
+
+  execute-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, execute]
+    if: always()
+    steps:
+      - name: Verify notebook execution gate
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_EXECUTE: ${{ needs.changes.outputs.run_execute }}
+          EXECUTE_RESULT: ${{ needs.execute.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=${CHANGES_RESULT} run_execute=${RUN_EXECUTE} execute=${EXECUTE_RESULT}"
+          if [[ "${CHANGES_RESULT}" != "success" ]]; then
+            echo "Erro: etapa de deteccao de mudancas falhou ou foi cancelada (${CHANGES_RESULT})."
+            exit 1
+          fi
+          if [[ "${RUN_EXECUTE}" == "true" ]]; then
+            if [[ "${EXECUTE_RESULT}" != "success" ]]; then
+              echo "Erro: execucao de notebooks obrigatoria falhou ou foi cancelada (${EXECUTE_RESULT})."
+              exit 1
+            fi
+            echo "Execucao de notebooks aprovada."
+          else
+            if [[ "${EXECUTE_RESULT}" != "skipped" ]]; then
+              echo "Erro: estado inesperado do job execute (${EXECUTE_RESULT}) para PR fora de escopo."
+              exit 1
+            fi
+            echo "Execucao de notebooks dispensada (PR sem alteracoes em notebooks, dependencias, tools/run_notebooks.py, tests ou workflow)."
+          fi

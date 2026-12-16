@@ -670,7 +670,7 @@ jobs:
           set -euo pipefail
           GPU_ONLY_REPORT="${RUNNER_TEMP}/gpu-only-report.json"
           COMBINED_REPORT="${RUNNER_TEMP}/gpu-report.json"
-          GPU_PINS="${RUNNER_TEMP}/gpu-cu124-pins.txt"
+          COMBINED_REQS="${RUNNER_TEMP}/gpu-combined-reqs.txt"
 
           python -m pip install --dry-run --ignore-installed --report "${GPU_ONLY_REPORT}" -r requirements-gpu.txt
           python - <<'PY'
@@ -698,15 +698,26 @@ jobs:
               if "+cu124" not in version or "cu124" not in url:
                   raise SystemExit(f"{pkg} nao resolveu para wheel +cu124 (version={version}, url={url})")
               pins.append(f"{pkg}=={version}")
-          (runner_temp / "gpu-cu124-pins.txt").write_text("\n".join(pins) + "\n", encoding="utf-8")
+          pins_path = runner_temp / "gpu-cu124-pins.txt"
+          pins_path.write_text("\n".join(pins) + "\n", encoding="utf-8")
+
+          parsed_combined = req_helper.parse_requirements_tree(
+              [
+                  (Path("requirements-base.txt"), False),
+                  (Path("requirements-gpu.txt"), True),
+              ],
+              extra_constraint_paths=[pins_path],
+          )
+          combined_lines = [f"-c {cf}" for cf in parsed_combined.constraint_files]
+          combined_lines.extend(spec for _pkg, spec, _req in parsed_combined.direct_reqs)
+          (runner_temp / "gpu-combined-reqs.txt").write_text("\n".join(combined_lines) + "\n", encoding="utf-8")
           PY
 
           python -m pip install --dry-run --ignore-installed \
-            --extra-index-url https://pypi.org/simple \
-            -c "${GPU_PINS}" \
+            --index-url https://pypi.org/simple \
+            --extra-index-url https://download.pytorch.org/whl/cu124 \
             --report "${COMBINED_REPORT}" \
-            -r requirements-base.txt \
-            -r requirements-gpu.txt
+            -r "${COMBINED_REQS}"
 
           python - <<'PY'
           import os

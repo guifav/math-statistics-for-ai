@@ -47,7 +47,7 @@ python -m pip install --upgrade pip
 
 Escolha o perfil de instalação:
 
-- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão):
+- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS Apple Silicon/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão. Como `torch>=2.6` não possui wheels oficiais para macOS Intel `x86_64`, use o Google Colab ou `requirements-base.txt` em Macs Intel):
 
 ```bash
 python -m pip install -r requirements.txt
@@ -63,8 +63,8 @@ python -m pip install -r requirements-base.txt
 
 ```bash
 python -m pip install -r requirements-base.txt
-python -m pip install 'torch>=2.3,<3' 'torchvision>=0.18,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
+python -m pip install 'torch>=2.6,<3' 'torchvision>=0.21,<1' --index-url https://download.pytorch.org/whl/cpu
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -72,10 +72,10 @@ python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
 
-- Resolução reproduzível para Python 3.12 (gerada com `uv pip compile --universal --python-version 3.12`): use `requirements/base-py312.txt` (ambiente leve) ou `requirements/full-py312.txt` (ambiente completo) quando precisar fixar exatamente as mesmas versões transitivas:
+- Snapshots de resolução reproduzível para Python 3.12 (gerados com `uv pip compile --universal --python-version 3.12` e testados em ambiente Python 3.12): `requirements/base-py312.txt` (ambiente leve) e `requirements/full-py312.txt` (ambiente completo, requer macOS 14+ Apple Silicon `arm64`, Linux ou Windows) fixam um conjunto validado de versões transitivas:
 
 ```bash
 python -m pip install -r requirements/full-py312.txt

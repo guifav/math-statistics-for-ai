@@ -85,7 +85,7 @@ python -m pip install --upgrade pip
 
 Escolha o perfil de instalação:
 
-- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão):
+- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS Apple Silicon/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão. Como `torch>=2.6` não possui wheels oficiais para macOS Intel `x86_64`, use o Google Colab ou `requirements-base.txt` em Macs Intel):
 
 ```bash
 python -m pip install -r requirements.txt
@@ -101,8 +101,8 @@ python -m pip install -r requirements-base.txt
 
 ```bash
 python -m pip install -r requirements-base.txt
-python -m pip install 'torch>=2.3,<3' 'torchvision>=0.18,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
+python -m pip install 'torch>=2.6,<3' 'torchvision>=0.21,<1' --index-url https://download.pytorch.org/whl/cpu
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -110,10 +110,10 @@ python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
 
-- Resolução reproduzível para Python 3.12 (gerada com `uv pip compile --universal --python-version 3.12`): use `requirements/base-py312.txt` (ambiente leve) ou `requirements/full-py312.txt` (ambiente completo) para instalar exatamente as mesmas versões transitivas testadas:
+- Snapshots de resolução reproduzível para Python 3.12 (gerados com `uv pip compile --universal --python-version 3.12` e testados em ambiente Python 3.12): `requirements/base-py312.txt` (ambiente leve) e `requirements/full-py312.txt` (ambiente completo, requer macOS 14+ Apple Silicon `arm64`, Linux ou Windows) fixam um conjunto validado de versões transitivas para instalação determinística:
 
 ```bash
 python -m pip install -r requirements/full-py312.txt
@@ -258,7 +258,7 @@ Os notebooks combinam aula, prática guiada e soluções executáveis. Para evit
 
 ## Desenvolvimento e Qualidade
 
-- `requirements-base.txt` define o stack científico comum (32/58 notebooks, com Jupyter, `nbformat`, `nbclient` e `joblib`, sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch`, `torchvision`, o stack NLP/Generative AI (`transformers`, `tokenizers`, `peft>=0.22,<1`, `packaging`), `prophet>=1.1.6,<2` e o stack MLOps (`fastapi`, `pydantic>=2,<3`, `httpx`, `mlflow`, `skops`) via PyPI padrão (todos os 58 notebooks; para Linux CPU-only sem bibliotecas NVIDIA, use o índice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`. As resoluções reproduzíveis para Python 3.12 ficam em `requirements/base-py312.txt` e `requirements/full-py312.txt` (geradas com `uv pip compile --universal --python-version 3.12`).
+- `requirements-base.txt` define o stack científico comum (32/58 notebooks, com Jupyter, `nbformat`, `nbclient`, `joblib` e `statsmodels>=0.15,<1`, sem PyTorch/HF/Prophet/MLOps); `requirements.txt` adiciona `torch>=2.6,<3`, `torchvision>=0.21,<1`, o stack NLP/Generative AI (`transformers>=4.43,<6`, `tokenizers`, `peft>=0.22,<1`, `packaging`), `prophet>=1.6,<2` e o stack MLOps (`fastapi`, `pydantic>=2,<3`, `httpx`, `mlflow`, `skops>=0.14,<1`) via PyPI padrão (todos os 58 notebooks em Linux, Windows e macOS Apple Silicon `arm64`; Macs Intel `x86_64` devem usar Google Colab ou `requirements-base.txt`; para Linux CPU-only sem bibliotecas NVIDIA, use o índice `whl/cpu` sobre `requirements-base.txt`); `requirements-gpu.txt` instala os wheels NVIDIA CUDA 12.4 (Python 3.11/3.12) sobre `requirements-base.txt`. Snapshots de resolução reproduzível para Python 3.12 ficam em `requirements/base-py312.txt` e `requirements/full-py312.txt` (gerados com `uv pip compile --universal --python-version 3.12`).
 - `.github/workflows/validate.yml` executa a validação leve e a suíte unitária (`tests/`) em matriz Python 3.11 e 3.12 em push e pull request.
 - `.github/workflows/execute-notebooks.yml` roda em pull requests que alteram `notebooks/**/*.ipynb`, `requirements*.txt`, `tools/run_notebooks.py`, `tests/**` ou o próprio workflow (executando a suíte unitária completa com `nbclient` e os notebooks alterados via `tools/run_notebooks.py --strict --no-write`, ou um smoke test mínimo quando nenhum notebook foi alterado) e também aceita disparo manual via `workflow_dispatch` por módulo ou currículo completo.
 - `.gitignore` exclui caches, ambientes virtuais e checkpoints de notebooks.

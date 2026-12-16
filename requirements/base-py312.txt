@@ -1,4 +1,4 @@
-# Resolucao reproduzivel do ambiente leve (Python 3.12, universal).
+# Snapshot de resolucao reproduzivel do ambiente leve (Python 3.12, universal).
 # Como gerar:
 #   uv pip compile --universal --python-version 3.12 requirements-base.txt --output-file requirements/base-py312.txt
 # Como usar:

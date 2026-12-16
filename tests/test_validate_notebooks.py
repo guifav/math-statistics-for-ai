@@ -223,8 +223,13 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         target_nb = sub_dir / "0_2_alvo.ipynb"
         target_nb.write_text(json.dumps(_base_notebook()), encoding="utf-8")
 
-        # Broken relative link with subdirectory + intermediate dot in filename
-        for bad_rel in ("../ERRADO/0_2_alvo.ipynb", "../ERRADO/a.v2.ipynb"):
+        # Broken relative link with subdirectory + intermediate dot, accent, or leading hyphen
+        for bad_rel in (
+            "../ERRADO/0_2_alvo.ipynb",
+            "../ERRADO/a.v2.ipynb",
+            "../ERRADO/á.v2.ipynb",
+            "../ERRADO/-a.v2.ipynb",
+        ):
             with self.subTest(bad_rel=bad_rel):
                 nb_broken_rel = _base_notebook(
                     cells=[
@@ -266,6 +271,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "%matplotlib inline\ndef broken(:",
             "!echo ok\nx = (",
             "%matplotlib inline\nbroken( = !ls",
+            "# files = !ls \\\nx =",
         ):
             with self.subTest(bad_src=bad_src):
                 nb_bad = _base_notebook(
@@ -1627,18 +1633,40 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             errors_cell = self._validate(nb_bad_cell)
             self.assertTrue(any("cell must be a JSON object" in e for e in errors_cell), errors_cell)
 
-        # Isolated Unicode surrogate in source must return clean structural error (not UnicodeEncodeError)
+        # Isolated Unicode surrogate in source (including inside glued-comment snippet)
+        # must return clean structural error and print cleanly under strict UTF-8 stdout
+        import contextlib
+        import io as _io
+
         nb_surrogate = _base_notebook(
             cells=[
                 _header_cell(),
-                _code_cell('x = "\ud800"\nprint(x)', cell_id="c1", execution_count=1),
+                _code_cell('x = 1 # abc# Faz\ud800\nprint(x)', cell_id="c1", execution_count=1),
             ]
         )
         surrogate_json = json.dumps(nb_surrogate, ensure_ascii=True)
         errors_surr = self._validate(surrogate_json)
         self.assertTrue(any("invalid Unicode surrogate character" in e for e in errors_surr), errors_surr)
+        self.assertTrue(any("comment glued after word" in e for e in errors_surr), errors_surr)
 
-        # String nbformat_minor ("5") must flag invalid version AND still catch duplicate cell ids
+        fake_root = self.tmpdir / "repo_surr"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        nb_dir.mkdir(parents=True)
+        (nb_dir / "0_1_surr.ipynb").write_text(surrogate_json, encoding="utf-8")
+        (fake_root / "README.md").write_text("# OK\n", encoding="utf-8")
+        _write_min_catalog(fake_root, ["notebooks/00-matematica/0_1_surr.ipynb"])
+        buf = _io.BytesIO()
+        strict_stdout = _io.TextIOWrapper(buf, encoding="utf-8", errors="strict")
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(
+            vn, "NOTEBOOK_ROOT", fake_root / "notebooks"
+        ), contextlib.redirect_stdout(strict_stdout):
+            rc = vn.main()
+        strict_stdout.flush()
+        self.assertEqual(rc, 1)
+        printed = buf.getvalue().decode("utf-8", errors="strict")
+        self.assertIn("comment glued after word", printed)
+
+        # String nbformat_minor ("5") or superscript ("²") must flag invalid version without crashing
         nb_str_minor = _base_notebook(
             cells=[
                 _header_cell(cell_id="dup"),
@@ -1649,6 +1677,10 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         errors_minor = self._validate(nb_str_minor)
         self.assertTrue(any("invalid nbformat version" in e for e in errors_minor), errors_minor)
         self.assertTrue(any("duplicate cell id 'dup'" in e for e in errors_minor), errors_minor)
+
+        nb_sup_minor = _base_notebook(nbformat_minor="²")  # type: ignore[arg-type]
+        errors_sup = self._validate(nb_sup_minor)
+        self.assertTrue(any("invalid nbformat version" in e for e in errors_sup), errors_sup)
 
     def test_sensitive_paths_in_outputs_metadata_and_user_home_rejected(self) -> None:
         # Leak in stream output (/tmp/) including split fragments across list items
@@ -1686,7 +1718,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 )
                 self.assertTrue(any("non-portable user home path" in e for e in self._validate(nb_svg)))
 
-        # Leak in cell metadata (both values and dict keys) and notebook metadata (/Users/, /home/, Unicode)
+        # Leak in cell metadata (both values and dict keys) and notebook metadata (/Users/, /home/, Unicode NFC/NFD)
         nb_user_meta = _base_notebook(
             cells=[
                 _header_cell(),
@@ -1695,6 +1727,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                     "metadata": {
                         "custom_path": "/Users/alice/dev/secret.csv",
                         "/home/joão/proj/key.csv": True,
+                        "/home/joa\u0303o/nfd/key.csv": True,
                     },
                 },
             ]
@@ -1705,21 +1738,23 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(any("cell 2 metadata" in e and "/home/joão/" in e for e in errors_meta), errors_meta)
         self.assertTrue(any("notebook metadata" in e and "/home/bob/" in e for e in errors_meta), errors_meta)
 
-        # Unicode /home/ path in stream stdout output
-        nb_unicode_out = _base_notebook(
-            cells=[
-                _header_cell(),
-                _code_cell(
-                    "print('ok')",
-                    cell_id="c1",
-                    execution_count=1,
-                    outputs=[{"output_type": "stream", "name": "stdout", "text": ["/home/joão/proj/file.csv\n"]}],
-                ),
-            ]
-        )
-        self.assertTrue(
-            any("/home/joão/" in e for e in self._validate(nb_unicode_out)),
-        )
+        # Unicode NFC & NFD /home/ path in stream stdout output
+        for user_seg in ("joão", "joa\u0303o"):
+            with self.subTest(user_seg=repr(user_seg)):
+                nb_unicode_out = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _code_cell(
+                            "print('ok')",
+                            cell_id="c1",
+                            execution_count=1,
+                            outputs=[{"output_type": "stream", "name": "stdout", "text": [f"/home/{user_seg}/proj/file.csv\n"]}],
+                        ),
+                    ]
+                )
+                self.assertTrue(
+                    any("/home/joão/" in e for e in self._validate(nb_unicode_out)),
+                )
 
         # Leak of /Users/ in code/markdown source
         nb_user_src = _base_notebook(
@@ -2207,24 +2242,54 @@ class ValidateReadmeTestCase(unittest.TestCase):
     def test_valid_readme_passes(self) -> None:
         self.assertEqual(self._run_readme(self.valid_readme), [])
 
-        # Valid catalog row with optional title in quotes/parens must pass without false positives
-        with_titles = self.valid_readme.replace(
-            f"]({self.nb_rel})", f']({self.nb_rel} "Aula 01")'
-        ).replace(
-            "](CONTRIBUTING.md)", "](CONTRIBUTING.md (Guia))"
+        # Valid catalog row with optional title in quotes/parens, angle-bracketed paths,
+        # and title on the inner Colab badge image must pass without false positives
+        with_titles = (
+            self.valid_readme.replace(
+                f"]({self.nb_rel})", f'](<{self.nb_rel}> "Aula 01")'
+            )
+            .replace(
+                "https://colab.research.google.com/assets/colab-badge.svg)",
+                'https://colab.research.google.com/assets/colab-badge.svg "Badge")',
+            )
+            .replace(
+                f"]({vn.COLAB_REPO_URL_PREFIX}{self.nb_rel})",
+                f"](<{vn.COLAB_REPO_URL_PREFIX}{self.nb_rel}> (Colab))",
+            )
+            .replace(
+                "](CONTRIBUTING.md)", "](<CONTRIBUTING.md> (Guia))"
+            )
         )
         self.assertEqual(self._run_readme(with_titles), [])
 
+        # Also test inner badge image title using parentheses
+        with_parens_badge = self.valid_readme.replace(
+            "https://colab.research.google.com/assets/colab-badge.svg)",
+            "https://colab.research.google.com/assets/colab-badge.svg (Badge))",
+        )
+        self.assertEqual(self._run_readme(with_parens_badge), [])
+
     def test_broken_local_link_rejected(self) -> None:
-        for link_md in (
-            "\nVeja [falta](docs/MISSING.md).\n",
-            '\nVeja [doc](docs/MISSING_TITLE.md "Referência").\n',
-            "\nVeja [doc2](docs/MISSING_SINGLE.md 'Ref').\n",
-            "\nVeja [doc3](docs/MISSING_PARENS.md (Título)).\n",
+        for link_md, expected_target in (
+            ("\nVeja [falta](docs/MISSING.md).\n", "docs/MISSING.md"),
+            ('\nVeja [doc](docs/MISSING_TITLE.md "Referência").\n', "docs/MISSING_TITLE.md"),
+            ("\nVeja [doc2](docs/MISSING_SINGLE.md 'Ref').\n", "docs/MISSING_SINGLE.md"),
+            ("\nVeja [doc3](docs/MISSING_PARENS.md (Título)).\n", "docs/MISSING_PARENS.md"),
+            ('\nVeja [ang](<docs/missing file.md> "Com espaco").\n', "docs/missing file.md"),
+            ("\nVeja [ang2](<docs/missing file 2.md> (Com espaco)).\n", "docs/missing file 2.md"),
         ):
             with self.subTest(link_md=link_md):
                 errors = self._run_readme(self.valid_readme + link_md)
-                self.assertTrue(any("broken local link" in e for e in errors), errors)
+                self.assertTrue(
+                    any(f"broken local link {expected_target!r}" in e for e in errors),
+                    errors,
+                )
+
+        # Nested image link inside outer link must detect both broken inner image and broken outer link
+        nested_md = "\n[![alt](docs/missing_img.png)](docs/missing_outer.md)\n"
+        errors_nested = self._run_readme(self.valid_readme + nested_md)
+        self.assertTrue(any("docs/missing_img.png" in e for e in errors_nested), errors_nested)
+        self.assertTrue(any("docs/missing_outer.md" in e for e in errors_nested), errors_nested)
 
     def test_mismatched_totals_and_module_count_rejected(self) -> None:
         bad_nbs = self.valid_readme.replace("**Notebooks:** 1", "**Notebooks:** 99")

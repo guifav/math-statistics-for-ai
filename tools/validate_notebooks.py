@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import tokenize
+import unicodedata
 from pathlib import Path
 
 
@@ -20,10 +21,10 @@ TEMP_SESSION_PATH = "/sessions" "/"
 LEGACY_WORKDIR = "notebooks-math" "&statistics"
 URL_SPAN_RE = re.compile(r"https?://[^\s)\]'\"<>`]+")
 NOTEBOOK_REF_RE = re.compile(
-    r"(?<![A-Za-z0-9_.:-])((?:/|\.\.?/)*(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.ipynb)"
+    r"(?<![\w.:/\\-])((?:/|\.\.?/)*(?:[^\s/\\()\[\]\"'<>`*]+/)*(?=[^\s/\\()\[\]\"'<>`*]*\w)[^\s/\\()\[\]\"'<>`*.][^\s/\\()\[\]\"'<>`*]*\.ipynb)"
 )
 ABS_USER_HOME_PATH_RE = re.compile(
-    r"(?<![\w.:/\-])/(?:Users|home)/[\w.-]+(?:/|(?=['\"`\s\)\],;]|$))"
+    r"(?<![\w.:/\-])/(?:Users|home)/[\w\u0300-\u036f.-]+(?:/|(?=['\"`\s\)\],;]|$))"
 )
 SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 VALID_CELL_TYPES = frozenset({"code", "markdown", "raw"})
@@ -128,6 +129,13 @@ WORD_GLUED_KEYWORD_RE = re.compile(
     r"(?:if|while|for|return|raise|elif|else|pass|break|continue|yield|with|try|except|finally|class|def|import|from)"
     r"[ \(]"
 )
+
+def _sanitize_diagnostic_text(text: str) -> str:
+    """Replace isolated Unicode surrogates so diagnostics never crash UTF-8 output."""
+    if not SURROGATE_RE.search(text):
+        return text
+    return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
 
 # Bullet item glued to the previous line OUTSIDE a fence (e.g.
 # `BPTT)- **5A_1**` or `dados?- [ ] checkbox`). The `(?<![\s])` keeps math
@@ -717,6 +725,7 @@ def _prepare_python_source(text: str) -> str | None:
             and in_single is None
             and bracket_depth == 0
             and not prev_backslash
+            and not stripped.startswith("#")
         ):
             if LINE_MAGIC_RE.match(stripped):
                 newline = "\n" if line.endswith("\n") else ""
@@ -1501,9 +1510,10 @@ def _iter_inspectable_strings(obj: object) -> list[str]:
 def _check_sensitive_paths(path: Path, location: str, text: str) -> list[str]:
     """Detect temporary session paths, legacy workdirs, /tmp/, and /Users/ or /home/ leaks."""
     errors: list[str] = []
-    if TEMP_SESSION_PATH in text or LEGACY_WORKDIR in text:
+    normalized = unicodedata.normalize("NFC", text)
+    if TEMP_SESSION_PATH in normalized or LEGACY_WORKDIR in normalized:
         errors.append(f"{path}: {location}: contains temporary generation path")
-    scrubbed = URL_SPAN_RE.sub(" ", text).replace("file://", " ")
+    scrubbed = URL_SPAN_RE.sub(" ", normalized).replace("file://", " ")
     tmp_match = ABS_TMP_PATH_RE.search(scrubbed)
     if tmp_match:
         errors.append(
@@ -1611,8 +1621,10 @@ def validate_notebook(
     def _coerce_ver(v: object) -> int | None:
         if _is_int(v):
             return v  # type: ignore[return-value]
-        if isinstance(v, str) and v.strip().isdigit():
-            return int(v.strip())
+        if isinstance(v, str):
+            s = v.strip()
+            if s.isascii() and s.isdigit():
+                return int(s)
         return None
 
     major_num = _coerce_ver(nbformat_major)
@@ -1998,7 +2010,7 @@ def validate_notebook(
     # Rule 14: committed execution_counts form one clean top-to-bottom run.
     errors.extend(_check_execution_hygiene(path, cells))
 
-    return errors
+    return [_sanitize_diagnostic_text(err) for err in errors]
 
 
 CATALOG_NAME = "catalogo.json"
@@ -2225,9 +2237,6 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
     return errors
 
 
-README_MD_LINK_RE = re.compile(
-    r"!?\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)\n]*\)))?\s*\)"
-)
 README_NOTEBOOK_TOTAL_RE = re.compile(r"\*\*Notebooks:\*\*\s*(\d+)")
 README_CELL_TOTAL_RE = re.compile(
     r"\*\*C[ée]lulas:\*\*\s*(\d+)\s*\((\d+)\s*markdown,\s*(\d+)\s*c[óo]digo\)"
@@ -2235,11 +2244,146 @@ README_CELL_TOTAL_RE = re.compile(
 README_MODULE_ROW_RE = re.compile(
     r"\|\s*\d+[A-Z]?\s*-[^|]+\|\s*`(notebooks/[^`]+)`\s*\|\s*(\d+)\s*\|"
 )
-README_CATALOG_ROW_RE = re.compile(
-    r"\|\s*\[`([^`]+)`\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)\n]*\)))?\s*\)\s*"
-    r"\|\s*\[!\[Open In Colab\]\([^)]+\)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)\n]*\)))?\s*\)\s*"
-    r"\|\s*(\d+)\s*\|"
-)
+
+
+def _consume_link_destination_and_title(text: str, pos: int) -> tuple[str, int] | None:
+    """Parse `(dest [title])` starting at '(' and return `(dest, next_pos)`."""
+    n = len(text)
+    if pos >= n or text[pos] != "(":
+        return None
+    i = pos + 1
+    while i < n and text[i] in " \t":
+        i += 1
+    if i >= n:
+        return None
+    if text[i] == "<":
+        end_angle = text.find(">", i + 1)
+        if end_angle == -1 or "\n" in text[i + 1 : end_angle]:
+            return None
+        dest = text[i + 1 : end_angle]
+        i = end_angle + 1
+    else:
+        dest_start = i
+        paren_depth = 0
+        while i < n:
+            ch = text[i]
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch in " \t\r\n":
+                break
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")":
+                if paren_depth == 0:
+                    break
+                paren_depth -= 1
+            i += 1
+        dest = text[dest_start:i]
+        if not dest:
+            return None
+    while i < n and text[i] in " \t":
+        i += 1
+    if i < n and text[i] in ('"', "'", "("):
+        quote = text[i]
+        close_ch = ")" if quote == "(" else quote
+        i += 1
+        while i < n:
+            ch = text[i]
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == close_ch:
+                i += 1
+                break
+            if ch == "\n":
+                return None
+            i += 1
+        else:
+            return None
+        while i < n and text[i] in " \t":
+            i += 1
+    if i >= n or text[i] != ")":
+        return None
+    return dest, i + 1
+
+
+def _iter_markdown_links(text: str) -> list[tuple[bool, str, str]]:
+    """Extract markdown links `(is_image, label, target)`, supporting nested images and `<...>`/titles."""
+    links: list[tuple[bool, str, str]] = []
+    n = len(text)
+
+    def _scan(start_idx: int, end_idx: int) -> None:
+        i = start_idx
+        while i < end_idx:
+            if text[i] == "\\" and i + 1 < end_idx:
+                i += 2
+                continue
+            is_image = False
+            bracket_open = -1
+            if text[i] == "!" and i + 1 < end_idx and text[i + 1] == "[":
+                is_image = True
+                bracket_open = i + 1
+            elif text[i] == "[":
+                bracket_open = i
+            if bracket_open == -1:
+                i += 1
+                continue
+            # Find matching ']' allowing nested [...] (e.g. [![badge](url)](target))
+            depth = 1
+            j = bracket_open + 1
+            while j < end_idx and depth > 0:
+                if text[j] == "\\" and j + 1 < end_idx:
+                    j += 2
+                    continue
+                if text[j] == "[":
+                    depth += 1
+                elif text[j] == "]":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if depth != 0:
+                i += 1
+                continue
+            label = text[bracket_open + 1 : j]
+            parsed = _consume_link_destination_and_title(text, j + 1)
+            if parsed is not None:
+                dest, next_pos = parsed
+                links.append((is_image, label, dest))
+                if "![" in label or "[" in label:
+                    _scan(bracket_open + 1, j)
+                i = next_pos
+            else:
+                i = bracket_open + 1
+
+    _scan(0, n)
+    return links
+
+
+def _parse_readme_catalog_rows(text: str) -> list[tuple[str, str, str, str]]:
+    """Parse catalog table rows `| [`name.ipynb`](rel) | [![Open In Colab](...)](url) | cells | ... |`."""
+    rows: list[tuple[str, str, str, str]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cols = [c.strip() for c in stripped.strip("|").split("|")]
+        if len(cols) < 3 or not cols[2].isdigit():
+            continue
+        nb_links = [lnk for lnk in _iter_markdown_links(cols[0]) if not lnk[0]]
+        colab_links = [lnk for lnk in _iter_markdown_links(cols[1]) if not lnk[0]]
+        if not nb_links or not colab_links:
+            continue
+        label_raw = nb_links[0][1].strip()
+        if label_raw.startswith("`") and label_raw.endswith("`") and len(label_raw) >= 2:
+            label = label_raw[1:-1]
+        else:
+            label = label_raw
+        rel = nb_links[0][2]
+        colab_url = colab_links[0][2]
+        rows.append((label, rel, colab_url, cols[2]))
+    return rows
 
 
 def validate_readme(notebooks: list[Path]) -> list[str]:
@@ -2251,8 +2395,7 @@ def validate_readme(notebooks: list[Path]) -> list[str]:
     text = readme_path.read_text(encoding="utf-8")
     errors: list[str] = []
 
-    for match in README_MD_LINK_RE.finditer(text):
-        target = match.group(1) or match.group(2)
+    for _is_image, _label, target in _iter_markdown_links(text):
         if target.startswith(("http://", "https://", "mailto:", "#")):
             continue
         target_rel = target.split("#", 1)[0]
@@ -2313,13 +2456,11 @@ def validate_readme(notebooks: list[Path]) -> list[str]:
                 f"README.md: module {folder!r} declares {declared_count} notebooks, actual={actual_count}"
             )
 
-    catalog_rows = README_CATALOG_ROW_RE.findall(text)
+    catalog_rows = _parse_readme_catalog_rows(text)
     if catalog_rows or "## Catálogo dos Notebooks" in text:
         seen_rels: set[str] = set()
         expected_set = set(expected_rels)
-        for label, nb_angle, nb_plain, colab_angle, colab_plain, declared_cells_str in catalog_rows:
-            rel = nb_angle or nb_plain
-            colab_url = colab_angle or colab_plain
+        for label, rel, colab_url, declared_cells_str in catalog_rows:
             if rel in seen_rels:
                 errors.append(f"README.md: duplicate catalog row for {rel}")
                 continue
@@ -2401,7 +2542,7 @@ def main() -> int:
     if errors:
         print("Notebook validation failed:")
         for error in errors:
-            print(f"- {error}")
+            print(f"- {_sanitize_diagnostic_text(error)}")
         return 1
 
     print(f"Notebook validation passed: {len(iter_notebooks())} notebooks checked")

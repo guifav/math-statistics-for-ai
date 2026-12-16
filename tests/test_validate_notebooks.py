@@ -199,6 +199,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             cells=[
                 _header_cell(),
                 _md_cell("Veja tambem 0_2_algebra_linear_vetores.ipynb para detalhes.", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c1", execution_count=1),
             ]
         )
         self.assertEqual(
@@ -210,25 +211,105 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             cells=[
                 _header_cell(),
                 _md_cell("Veja tambem inexistente_99.ipynb para detalhes.", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c1", execution_count=1),
             ]
         )
         errors = self._validate(nb_bad, notebook_names={"sample.ipynb"})
         self.assertTrue(any("references missing notebook inexistente_99.ipynb" in e for e in errors))
 
-    def test_python_syntax_error_and_magic_bypass(self) -> None:
-        nb_bad = _base_notebook(
-            cells=[_header_cell(), _code_cell("def quebrada(:\n    pass", cell_id="c1", execution_count=1)]
-        )
-        errors = self._validate(nb_bad)
-        self.assertTrue(any("Python syntax error" in e for e in errors))
+    def test_notebook_relative_subdir_references_and_urls(self) -> None:
+        sub_dir = self.tmpdir / "00-matematica"
+        sub_dir.mkdir()
+        target_nb = sub_dir / "0_2_alvo.ipynb"
+        target_nb.write_text(json.dumps(_base_notebook()), encoding="utf-8")
 
-        nb_magic = _base_notebook(
+        # Broken relative link with subdirectory + intermediate dot, accent, or leading hyphen
+        for bad_rel in (
+            "../ERRADO/0_2_alvo.ipynb",
+            "../ERRADO/a.v2.ipynb",
+            "../ERRADO/á.v2.ipynb",
+            "../ERRADO/-a.v2.ipynb",
+        ):
+            with self.subTest(bad_rel=bad_rel):
+                nb_broken_rel = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _md_cell(f"Veja [link]({bad_rel}) para detalhes.", cell_id="m1"),
+                        _code_cell("x = 1", cell_id="c1", execution_count=1),
+                    ]
+                )
+                errors = self._validate(
+                    nb_broken_rel,
+                    notebook_names={"sample.ipynb", "0_2_alvo.ipynb"},
+                )
+                self.assertTrue(
+                    any(f"references missing notebook {bad_rel}" in e for e in errors),
+                    errors,
+                )
+
+        # Valid relative link with subdirectory + external URL with .ipynb
+        nb_valid_rel = _base_notebook(
             cells=[
                 _header_cell(),
-                _code_cell("%matplotlib inline\n!echo ok", cell_id="c1", execution_count=1),
+                _md_cell(
+                    "Veja [alvo](00-matematica/0_2_alvo.ipynb) e "
+                    "[Colab](https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/notebooks/00-matematica/outro.ipynb).",
+                    cell_id="m1",
+                ),
+                _code_cell("x = 1", cell_id="c1", execution_count=1),
             ]
         )
-        self.assertEqual(self._validate(nb_magic), [])
+        self.assertEqual(
+            self._validate(nb_valid_rel, notebook_names={"sample.ipynb", "0_2_alvo.ipynb"}),
+            [],
+        )
+
+    def test_python_syntax_error_and_magic_bypass(self) -> None:
+        for bad_src in (
+            "def quebrada(:\n    pass",
+            "%%time\nx =",
+            "%matplotlib inline\ndef broken(:",
+            "!echo ok\nx = (",
+            "%matplotlib inline\nbroken( = !ls",
+            "# files = !ls \\\nx =",
+        ):
+            with self.subTest(bad_src=bad_src):
+                nb_bad = _base_notebook(
+                    cells=[_header_cell(), _code_cell(bad_src, cell_id="c1", execution_count=1)]
+                )
+                errors = self._validate(nb_bad)
+                self.assertTrue(
+                    any("Python syntax error" in e for e in errors),
+                    f"Expected syntax error for {bad_src!r}, got {errors}",
+                )
+
+        for ok_src in (
+            "%matplotlib inline\n!echo ok",
+            "%%bash\ndef not_python(:\necho ok",
+            "%%time\nx = 1 + 2\nprint(x)",
+            "%matplotlib inline\nfiles = !ls\nprint(files)",
+            "%matplotlib inline\nfiles = %pwd\nprint(files)",
+            "%matplotlib inline\na, b = !echo hi\nprint(a, b)",
+            "%matplotlib inline\nfiles = !ls \\\n  | head\nprint(files)",
+            "!echo a \\\n  && echo b\nx = 1",
+            '%matplotlib inline\nlog("a=%s", 1)',
+        ):
+            with self.subTest(ok_src=ok_src):
+                nb_magic = _base_notebook(
+                    cells=[_header_cell(), _code_cell(ok_src, cell_id="c1", execution_count=1)]
+                )
+                self.assertEqual(self._validate(nb_magic), [])
+
+        # Line magic must not bypass Rule 20(b) either
+        nb_magic_const = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell('%matplotlib inline\nprint("placeholder")', cell_id="c1", execution_count=1),
+            ]
+        )
+        self.assertTrue(
+            any("only constant print()" in e for e in self._validate(nb_magic_const))
+        )
 
     # ------------------------------------------------------------------
     # Rule 1: consecutive duplicate markdown cells
@@ -288,6 +369,8 @@ class ValidateNotebooksTestCase(unittest.TestCase):
     # ------------------------------------------------------------------
     def test_rule3_solution_stub_vs_real_solution(self) -> None:
         for stub_src in (
+            "",
+            "   \n\t ",
             "# Solucao\npass",
             "return ...",
             "print('ok')",
@@ -308,6 +391,23 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 )
                 errors = self._validate(nb_stub)
                 self.assertTrue(any("solution cell appears to be empty/stub" in e for e in errors))
+
+        # Empty solution cell with execution_count=None is caught by both Rule 3 and Rule 14
+        nb_empty_none = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell(
+                    "# TAREFA DO ALUNO\nx = None",
+                    cell_id="ex1",
+                    execution_count=None,
+                    tags=["exercise"],
+                ),
+                _code_cell("", cell_id="sol1", execution_count=None, tags=["solution"]),
+            ]
+        )
+        errors_empty_none = self._validate(nb_empty_none)
+        self.assertTrue(any("solution cell appears to be empty/stub" in e for e in errors_empty_none))
+        self.assertTrue(any("code cell without execution_count" in e for e in errors_empty_none))
 
         nb_real = _base_notebook(
             cells=[
@@ -346,6 +446,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                     "Linha 3: compare os tempos no exemplo a seguir.",
                     cell_id="m1",
                 ),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
             ]
         )
         self.assertEqual(self._validate(nb_long_md), [])
@@ -427,6 +528,47 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         )
         self.assertTrue(any("invalid cell id" in e for e in self._validate(nb_missing_id)))
 
+        # Duplicate cell id and >64 char cell id rejected in nbformat 4.5
+        nb_dup_id = _base_notebook(
+            cells=[
+                _header_cell(cell_id="same-id"),
+                _code_cell("x = 1", cell_id="same-id", execution_count=1),
+            ],
+            nbformat=4,
+            nbformat_minor=5,
+        )
+        self.assertTrue(any("duplicate cell id 'same-id'" in e for e in self._validate(nb_dup_id)))
+
+        nb_long_id = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("x = 1", cell_id="a" * 65, execution_count=1),
+            ],
+            nbformat=4,
+            nbformat_minor=5,
+        )
+        self.assertTrue(any("invalid cell id" in e for e in self._validate(nb_long_id)))
+
+        nb_newline_id = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("x = 1", cell_id=("a" * 64) + "\n", execution_count=1),
+            ],
+            nbformat=4,
+            nbformat_minor=5,
+        )
+        self.assertTrue(any("invalid cell id" in e for e in self._validate(nb_newline_id)))
+
+        nb_exact_64_id = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("x = 1", cell_id="a" * 64, execution_count=1),
+            ],
+            nbformat=4,
+            nbformat_minor=5,
+        )
+        self.assertEqual(self._validate(nb_exact_64_id), [])
+
         # nbformat 4.4 does not require cell ids
         nb_v44 = _base_notebook(nbformat=4, nbformat_minor=4)
         for c in nb_v44["cells"]:
@@ -472,7 +614,9 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(any("markdown cell contains raw Python code without a fence" in e for e in self._validate(nb_bad)))
 
         fenced_py_md = "```python\nimport math\ndef area(r):\n    return math.pi * r * r\nprint(area(2))\n```"
-        nb_ok = _base_notebook(cells=[_header_cell(), _md_cell(fenced_py_md, cell_id="m1")])
+        nb_ok = _base_notebook(
+            cells=[_header_cell(), _md_cell(fenced_py_md, cell_id="m1"), _code_cell("x = 1", cell_id="c-tail", execution_count=1)]
+        )
         self.assertEqual(self._validate(nb_ok), [])
 
     # ------------------------------------------------------------------
@@ -485,9 +629,23 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(any("heading is glued to content" in e for e in self._validate(nb_bad)))
 
         nb_ok = _base_notebook(
-            cells=[_header_cell(), _md_cell("## Introducao geral\n\nEste texto esta separado.", cell_id="m1")]
+            cells=[
+                _header_cell(),
+                _md_cell("## Introducao geral\n\nEste texto esta separado.", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
+            ]
         )
         self.assertEqual(self._validate(nb_ok), [])
+
+        # Tilde fence containing '# headingLikeText' must not trigger Rule 8
+        nb_tilde = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("~~~python\n# Introducao geralComCamel\n~~~", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
+            ]
+        )
+        self.assertEqual(self._validate(nb_tilde), [])
 
     def test_rule9_glued_fence_opener(self) -> None:
         nb_glued_lang = _base_notebook(
@@ -501,7 +659,11 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(any("multiple `#` comments glued" in e for e in self._validate(nb_glued_comment)))
 
         nb_ok = _base_notebook(
-            cells=[_header_cell(), _md_cell("```python\n# passo 1\nx = 1\n```", cell_id="m1")]
+            cells=[
+                _header_cell(),
+                _md_cell("```python\n# passo 1\nx = 1\n```", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
+            ]
         )
         self.assertEqual(self._validate(nb_ok), [])
 
@@ -523,7 +685,14 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 self.assertTrue(any(expected_msg in e for e in errors), f"Expected {expected_msg!r} in {errors}")
 
         clean_fence = "```python\n# comentario limpo\nquery_vec = [1, 2]\nif query_vec:\n    print(query_vec)\n```"
-        self.assertEqual(self._validate(_base_notebook(cells=[_header_cell(), _md_cell(clean_fence, cell_id="m1")])), [])
+        self.assertEqual(
+            self._validate(
+                _base_notebook(
+                    cells=[_header_cell(), _md_cell(clean_fence, cell_id="m1"), _code_cell("x = 1", cell_id="c-tail", execution_count=1)]
+                )
+            ),
+            [],
+        )
 
     def test_rule11_bullet_glued_outside_fence(self) -> None:
         nb_bad = _base_notebook(
@@ -538,9 +707,23 @@ class ValidateNotebooksTestCase(unittest.TestCase):
 
         # Math expression with spaces around dash is safe
         nb_math = _base_notebook(
-            cells=[_header_cell(), _md_cell("A integral vale F(5) - F(2) no intervalo.", cell_id="m1")]
+            cells=[
+                _header_cell(),
+                _md_cell("A integral vale F(5) - F(2) no intervalo.", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
+            ]
         )
         self.assertEqual(self._validate(nb_math), [])
+
+        # Tilde fence containing glued dash pattern must not trigger Rule 11
+        nb_tilde = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("~~~\nfoo)- bar\n~~~", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
+            ]
+        )
+        self.assertEqual(self._validate(nb_tilde), [])
 
     # ------------------------------------------------------------------
     # Rules 12 & 13: collapsed code cell & glued statements in code
@@ -569,8 +752,21 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         )
         self.assertTrue(any("code line has comment glued after word" in e for e in self._validate(nb_comment)))
 
+        nb_inner_comment = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("# Estatistica descritiva# Calcule a media\nmedia = 1", cell_id="c1", execution_count=1),
+            ]
+        )
+        self.assertTrue(any("code line has comment glued after word" in e for e in self._validate(nb_inner_comment)))
+
         nb_ok = _base_notebook(
-            cells=[_header_cell(), _code_cell("valor = 1  # Comentario separado\nprint(valor)", cell_id="c1", execution_count=1)]
+            cells=[
+                _header_cell(),
+                _code_cell("valor = 1  # Comentario separado\nprint(valor)", cell_id="c1", execution_count=1),
+                _code_cell('url = "https://example.com/docs#Overview"\n# Veja https://example.com/docs#Overview\nprint(url)', cell_id="c2", execution_count=2),
+                _code_cell("# Código em C# e F# com item #1\nx = 1", cell_id="c3", execution_count=3),
+            ]
         )
         self.assertEqual(self._validate(nb_ok), [])
 
@@ -636,7 +832,9 @@ class ValidateNotebooksTestCase(unittest.TestCase):
 
         # Multiline heading followed by prose starting with "O objetivo" must NOT fire
         multiline_ok = "## TAREFA DO ALUNO\n\nO objetivo deste exercicio e calcular a media."
-        nb_ok = _base_notebook(cells=[_header_cell(), _md_cell(multiline_ok, cell_id="m1")])
+        nb_ok = _base_notebook(
+            cells=[_header_cell(), _md_cell(multiline_ok, cell_id="m1"), _code_cell("x = 1", cell_id="c-tail", execution_count=1)]
+        )
         self.assertEqual(self._validate(nb_ok), [])
 
     # ------------------------------------------------------------------
@@ -690,7 +888,9 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         ]
         for text in ok_cases:
             with self.subTest(text=text[:40]):
-                nb = _base_notebook(cells=[_header_cell(), _md_cell(text, cell_id="m1")])
+                nb = _base_notebook(
+                    cells=[_header_cell(), _md_cell(text, cell_id="m1"), _code_cell("x = 1", cell_id="c-tail", execution_count=1)]
+                )
                 errors = self._validate(nb)
                 self.assertFalse(
                     any("raw Python exercise scaffold" in e for e in errors),
@@ -1296,9 +1496,9 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertEqual(self._validate(nb_ex), [])
 
     # ------------------------------------------------------------------
-    # Rule 23: 'solution' tag forbidden on markdown cells
+    # Rule 23: 'solution' tag forbidden on non-code cells (markdown and raw)
     # ------------------------------------------------------------------
-    def test_rule23_forbids_solution_tag_on_markdown_and_allows_on_code(self) -> None:
+    def test_rule23_forbids_solution_tag_on_non_code_and_allows_on_code(self) -> None:
         nb_bad = _base_notebook(
             cells=[
                 _header_cell(),
@@ -1309,6 +1509,19 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(
             any("markdown cell must not carry 'solution' tag" in e for e in errors),
             f"Expected Rule 23 error, got {errors}",
+        )
+
+        nb_bad_raw = _base_notebook(
+            cells=[
+                _header_cell(),
+                _raw_cell("solucao em raw", cell_id="r1", metadata={"tags": ["solution"]}),
+                _code_cell("x = 1", cell_id="c-tail", execution_count=1),
+            ]
+        )
+        errors_raw = self._validate(nb_bad_raw)
+        self.assertTrue(
+            any("raw cell must not carry 'solution' tag" in e for e in errors_raw),
+            f"Expected Rule 23 error for raw cell, got {errors_raw}",
         )
 
         # Code cell with 'solution' tag is valid (and markdown without 'solution' is valid)
@@ -1322,6 +1535,249 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             ]
         )
         self.assertEqual(self._validate(nb_ok), [])
+
+    # ------------------------------------------------------------------
+    # Additional structural, security & tag hygiene guards (Astra/Neon)
+    # ------------------------------------------------------------------
+    def test_truncated_notebook_without_body_or_code_cells_rejected(self) -> None:
+        nb_header_only = _base_notebook(cells=[_header_cell()])
+        errors_header = self._validate(nb_header_only)
+        self.assertTrue(any("only a header cell and no body" in e for e in errors_header), errors_header)
+        self.assertTrue(any("notebook has no code cells" in e for e in errors_header), errors_header)
+
+        nb_md_only = _base_notebook(cells=[_header_cell(), _md_cell("Apenas texto.", cell_id="m1")])
+        errors_md = self._validate(nb_md_only)
+        self.assertTrue(any("notebook has no code cells" in e for e in errors_md), errors_md)
+
+    def test_invalid_cell_type_and_forbidden_skip_execution_tag(self) -> None:
+        for bad_type in ("bogus", [], {}):
+            with self.subTest(bad_type=bad_type):
+                nb_bad_type = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        {"cell_type": bad_type, "id": "b1", "metadata": {}, "source": "abc"},
+                        _code_cell("x = 1", cell_id="c1", execution_count=1),
+                    ]
+                )
+                errors_type = self._validate(nb_bad_type)
+                self.assertTrue(any("invalid cell_type" in e for e in errors_type), errors_type)
+
+        for bad_tag in ("skip-execution", vn.DISABLED_SKIP_TAG, "", "   ", 123):
+            for cell in (
+                _code_cell("x = 1", cell_id="c1", execution_count=1, tags=[bad_tag]),  # type: ignore[list-item]
+                _md_cell("Texto", cell_id="m1", tags=[bad_tag]),  # type: ignore[list-item]
+            ):
+                with self.subTest(cell_type=cell["cell_type"], bad_tag=bad_tag):
+                    nb_tag = _base_notebook(
+                        cells=[
+                            _header_cell(),
+                            cell,
+                            _code_cell("y = 2", cell_id="c2", execution_count=1 if cell["cell_type"] != "code" else 2),
+                        ]
+                    )
+                    errors_tag = self._validate(nb_tag)
+                    expected_msg = (
+                        f"forbidden tag {bad_tag!r}"
+                        if bad_tag in ("skip-execution", vn.DISABLED_SKIP_TAG)
+                        else "invalid empty or non-string tag"
+                    )
+                    self.assertTrue(any(expected_msg in e for e in errors_tag), errors_tag)
+
+        for bad_tags_val in ("exercise", None):
+            nb_nonlist_tags = _base_notebook(
+                cells=[
+                    _header_cell(),
+                    {"cell_type": "code", "id": "c1", "metadata": {"tags": bad_tags_val}, "execution_count": 1, "outputs": [], "source": "x = 1"},
+                ]
+            )
+            self.assertTrue(any("metadata.tags must be a list" in e for e in self._validate(nb_nonlist_tags)))
+
+    def test_malformed_json_shapes_and_non_int_execution_count_handled_gracefully(self) -> None:
+        for payload, expected in (
+            ("[]", "notebook root must be a JSON object"),
+            ('{"cells": "bad"}', "notebook 'cells' must be a list"),
+            ('{"cells": null}', "notebook 'cells' must be a list"),
+        ):
+            with self.subTest(payload=payload):
+                errors = self._validate(payload)
+                self.assertTrue(any(expected in e for e in errors), errors)
+
+        nb_bad_source = _base_notebook(
+            cells=[
+                _header_cell(),
+                {"cell_type": "code", "id": "c1", "metadata": {}, "execution_count": 1, "outputs": [], "source": [None]},
+            ]
+        )
+        errors_src = self._validate(nb_bad_source)
+        self.assertTrue(any("invalid cell 'source'" in e for e in errors_src), errors_src)
+
+        nb_bad_ec = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("x = 1", cell_id="c1", execution_count="1"),  # type: ignore[arg-type]
+                _code_cell("y = 2", cell_id="c2", execution_count=True),  # type: ignore[arg-type]
+            ]
+        )
+        errors_ec = self._validate(nb_bad_ec)
+        self.assertTrue(any("invalid execution_count '1'" in e for e in errors_ec), errors_ec)
+        self.assertTrue(any("invalid execution_count True" in e for e in errors_ec), errors_ec)
+
+        for bad_cell in ("not-a-dict", None):
+            nb_bad_cell = _base_notebook(
+                cells=[
+                    _header_cell(),
+                    bad_cell,  # type: ignore[list-item]
+                    _code_cell("x = 1", cell_id="c1", execution_count=1),
+                ]
+            )
+            errors_cell = self._validate(nb_bad_cell)
+            self.assertTrue(any("cell must be a JSON object" in e for e in errors_cell), errors_cell)
+
+        # Isolated Unicode surrogate in source (including inside glued-comment snippet)
+        # must return clean structural error and print cleanly under strict UTF-8 stdout
+        import contextlib
+        import io as _io
+
+        nb_surrogate = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell('x = 1 # abc# Faz\ud800\nprint(x)', cell_id="c1", execution_count=1),
+            ]
+        )
+        surrogate_json = json.dumps(nb_surrogate, ensure_ascii=True)
+        errors_surr = self._validate(surrogate_json)
+        self.assertTrue(any("invalid Unicode surrogate character" in e for e in errors_surr), errors_surr)
+        self.assertTrue(any("comment glued after word" in e for e in errors_surr), errors_surr)
+
+        fake_root = self.tmpdir / "repo_surr"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        nb_dir.mkdir(parents=True)
+        (nb_dir / "0_1_surr.ipynb").write_text(surrogate_json, encoding="utf-8")
+        (fake_root / "README.md").write_text("# OK\n", encoding="utf-8")
+        _write_min_catalog(fake_root, ["notebooks/00-matematica/0_1_surr.ipynb"])
+        buf = _io.BytesIO()
+        strict_stdout = _io.TextIOWrapper(buf, encoding="utf-8", errors="strict")
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(
+            vn, "NOTEBOOK_ROOT", fake_root / "notebooks"
+        ), contextlib.redirect_stdout(strict_stdout):
+            rc = vn.main()
+        strict_stdout.flush()
+        self.assertEqual(rc, 1)
+        printed = buf.getvalue().decode("utf-8", errors="strict")
+        self.assertIn("comment glued after word", printed)
+
+        # String nbformat_minor ("5") or superscript ("²") must flag invalid version without crashing
+        nb_str_minor = _base_notebook(
+            cells=[
+                _header_cell(cell_id="dup"),
+                _code_cell("x = 1", cell_id="dup", execution_count=1),
+            ],
+            nbformat_minor="5",  # type: ignore[arg-type]
+        )
+        errors_minor = self._validate(nb_str_minor)
+        self.assertTrue(any("invalid nbformat version" in e for e in errors_minor), errors_minor)
+        self.assertTrue(any("duplicate cell id 'dup'" in e for e in errors_minor), errors_minor)
+
+        nb_sup_minor = _base_notebook(nbformat_minor="²")  # type: ignore[arg-type]
+        errors_sup = self._validate(nb_sup_minor)
+        self.assertTrue(any("invalid nbformat version" in e for e in errors_sup), errors_sup)
+
+    def test_sensitive_paths_in_outputs_metadata_and_user_home_rejected(self) -> None:
+        # Leak in stream output (/tmp/) including split fragments across list items
+        for text_payload in (["/tmp/leak/file.csv\n"], ["/tm", "p/file.csv\n"]):
+            with self.subTest(text_payload=text_payload):
+                nb_tmp_out = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _code_cell(
+                            "print('ok')",
+                            cell_id="c1",
+                            execution_count=1,
+                            outputs=[{"output_type": "stream", "name": "stdout", "text": text_payload}],
+                        ),
+                    ]
+                )
+                self.assertTrue(any("non-portable temporary path" in e for e in self._validate(nb_tmp_out)))
+
+        # Leak inside textual image/svg+xml output
+        for svg_payload in (
+            "<svg><text>/Users/alice/secret.csv</text></svg>",
+            ["<svg>", "<text>/Users/alice", "/secret.csv</text></svg>"],
+        ):
+            with self.subTest(svg_payload=svg_payload):
+                nb_svg = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _code_cell(
+                            "display_svg()",
+                            cell_id="c1",
+                            execution_count=1,
+                            outputs=[{"output_type": "display_data", "data": {"image/svg+xml": svg_payload}}],
+                        ),
+                    ]
+                )
+                self.assertTrue(any("non-portable user home path" in e for e in self._validate(nb_svg)))
+
+        # Leak in cell metadata (both values and dict keys) and notebook metadata (/Users/, /home/, Unicode NFC/NFD)
+        nb_user_meta = _base_notebook(
+            cells=[
+                _header_cell(),
+                {
+                    **_code_cell("print('ok')", cell_id="c1", execution_count=1),
+                    "metadata": {
+                        "custom_path": "/Users/alice/dev/secret.csv",
+                        "/home/joão/proj/key.csv": True,
+                        "/home/joa\u0303o/nfd/key.csv": True,
+                    },
+                },
+            ]
+        )
+        nb_user_meta["metadata"]["author_home"] = "/home/bob/work"
+        errors_meta = self._validate(nb_user_meta)
+        self.assertTrue(any("cell 2 metadata" in e and "/Users/alice/" in e for e in errors_meta), errors_meta)
+        self.assertTrue(any("cell 2 metadata" in e and "/home/joão/" in e for e in errors_meta), errors_meta)
+        self.assertTrue(any("notebook metadata" in e and "/home/bob/" in e for e in errors_meta), errors_meta)
+
+        # Unicode NFC & NFD /home/ path in stream stdout output
+        for user_seg in ("joão", "joa\u0303o"):
+            with self.subTest(user_seg=repr(user_seg)):
+                nb_unicode_out = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _code_cell(
+                            "print('ok')",
+                            cell_id="c1",
+                            execution_count=1,
+                            outputs=[{"output_type": "stream", "name": "stdout", "text": [f"/home/{user_seg}/proj/file.csv\n"]}],
+                        ),
+                    ]
+                )
+                self.assertTrue(
+                    any("/home/joão/" in e for e in self._validate(nb_unicode_out)),
+                )
+
+        # Leak of /Users/ in code/markdown source
+        nb_user_src = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("mlflow.set_tracking_uri('file:///Users/gui/mlruns')", cell_id="c1", execution_count=1),
+            ]
+        )
+        self.assertTrue(any("non-portable user home path" in e for e in self._validate(nb_user_src)))
+
+        # URLs containing /home/ or /tmp/ and binary image payloads must NOT false-fire
+        nb_safe = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell(
+                    'url = "https://example.com/home/docs"',
+                    cell_id="c1",
+                    execution_count=1,
+                    outputs=[{"output_type": "display_data", "data": {"image/png": "/Users/base64blob"}}],
+                ),
+            ]
+        )
+        self.assertEqual(self._validate(nb_safe), [])
 
     # ------------------------------------------------------------------
     # Repository-level validation
@@ -1369,6 +1825,98 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
             errors = vn.validate_repository()
         self.assertTrue(any("catalog not found" in e for e in errors), errors)
+
+    def test_validate_repository_handles_malformed_notebooks_without_crashing(self) -> None:
+        fake_root = self.tmpdir / "repo_malformed"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        nb_dir.mkdir(parents=True)
+        (fake_root / "README.md").write_text("# OK\n", encoding="utf-8")
+        files = {
+            "notebooks/00-matematica/0_1_list.ipynb": "[]",
+            "notebooks/00-matematica/0_2_null_cells.ipynb": '{"cells": null}',
+            "notebooks/00-matematica/0_3_null_item.ipynb": '{"cells": [null]}',
+        }
+        for rel, content in files.items():
+            (fake_root / rel).write_text(content, encoding="utf-8")
+        _write_min_catalog(fake_root, list(files))
+
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
+            errors = vn.validate_repository()
+        self.assertTrue(any("0_1_list.ipynb: notebook root must be a JSON object" in e for e in errors), errors)
+        self.assertTrue(any("0_2_null_cells.ipynb: notebook 'cells' must be a list" in e for e in errors), errors)
+        self.assertTrue(any("0_3_null_item.ipynb: cell 1: cell must be a JSON object" in e for e in errors), errors)
+
+    def test_validate_repository_relative_paths_and_readme_link_checks(self) -> None:
+        fake_root = self.tmpdir / "repo_links"
+        dir_00 = fake_root / "notebooks" / "00-matematica"
+        dir_01 = fake_root / "notebooks" / "01-estatistica"
+        dir_00.mkdir(parents=True)
+        dir_01.mkdir(parents=True)
+
+        # 0_1 uses wrong repo-relative path 'notebooks/01-estatistica/1_1_ok.ipynb'
+        # instead of '../01-estatistica/1_1_ok.ipynb'
+        nb_00 = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("Link errado: [alvo](notebooks/01-estatistica/1_1_ok.ipynb)", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c1", execution_count=1),
+            ]
+        )
+        nb_01 = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("Link correto: [volta](../00-matematica/0_1_ok.ipynb)", cell_id="m1"),
+                _code_cell("y = 2", cell_id="c1", execution_count=1),
+            ]
+        )
+        (dir_00 / "0_1_ok.ipynb").write_text(json.dumps(nb_00), encoding="utf-8")
+        (dir_01 / "1_1_ok.ipynb").write_text(json.dumps(nb_01), encoding="utf-8")
+        (fake_root / "README.md").write_text(
+            '# Repo\n\nVeja [doc](docs/inexistente.md "Referência").\n',
+            encoding="utf-8",
+        )
+        catalog = {
+            "versao": 1,
+            "modulos": [
+                {"id": "00", "titulo": "Matemática", "pasta": "notebooks/00-matematica"},
+                {"id": "01", "titulo": "Estatística", "pasta": "notebooks/01-estatistica"},
+            ],
+            "notebooks": [
+                {
+                    "arquivo": "notebooks/00-matematica/0_1_ok.ipynb",
+                    "modulo": "00",
+                    "tempo_estimado_horas": [2, 4],
+                    "tempo_origem": "estimativa",
+                    "pre_requisitos": [],
+                    "pre_requisitos_origem": "sequencia",
+                },
+                {
+                    "arquivo": "notebooks/01-estatistica/1_1_ok.ipynb",
+                    "modulo": "01",
+                    "tempo_estimado_horas": [2, 4],
+                    "tempo_origem": "estimativa",
+                    "pre_requisitos": ["0_1_ok"],
+                    "pre_requisitos_origem": "sequencia",
+                },
+            ],
+        }
+        (fake_root / "notebooks" / vn.CATALOG_NAME).write_text(json.dumps(catalog), encoding="utf-8")
+
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
+            errors = vn.validate_repository()
+
+        self.assertTrue(
+            any("0_1_ok.ipynb:" in e and "references missing notebook notebooks/01-estatistica/1_1_ok.ipynb" in e for e in errors),
+            errors,
+        )
+        self.assertFalse(
+            any("1_1_ok.ipynb:" in e and "references missing notebook" in e for e in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("README.md: broken local link 'docs/inexistente.md'" in e for e in errors),
+            errors,
+        )
 
 
 def _nb_with_header(extra_header: str = "") -> dict:
@@ -1650,6 +2198,165 @@ class ValidateCatalogTestCase(unittest.TestCase):
     def test_module_prerequisite_before_is_accepted(self) -> None:
         self._nb(3)["pre_requisitos"] = ["00", "01", "0_1_a"]
         self.assertEqual(self._errors(), [])
+
+
+class ValidateReadmeTestCase(unittest.TestCase):
+    """Tests for README.md link, count, and catalog consistency checks (Neon A56)."""
+
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmpdir.name) / "repo"
+        nb_dir = self.root / "notebooks" / "00-matematica"
+        nb_dir.mkdir(parents=True)
+        (self.root / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+        self.nb_rel = "notebooks/00-matematica/0_1_a.ipynb"
+        self.nb_path = self.root / self.nb_rel
+        self.nb_path.write_text(json.dumps(_base_notebook()), encoding="utf-8")
+        self.notebooks = [self.nb_path]
+        self.valid_readme = (
+            "# Repo\n\n"
+            "## Estado Atual\n\n"
+            "- **Notebooks:** 1\n"
+            "- **Células:** 2 (1 markdown, 1 código)\n\n"
+            "## Estrutura\n\n"
+            "| Módulo | Pasta | Notebooks | Descrição |\n"
+            "|---|---:|---:|---|\n"
+            "| 00 - Matemática | `notebooks/00-matematica` | 1 | Base. |\n\n"
+            "## Catálogo dos Notebooks\n\n"
+            "| Notebook | Colab | Células | Descrição |\n"
+            "|---|---|---:|---|\n"
+            f"| [`0_1_a.ipynb`]({self.nb_rel}) | "
+            f"[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)]({vn.COLAB_REPO_URL_PREFIX}{self.nb_rel}) | "
+            "2 | Descricao. |\n\n"
+            "Veja [`CONTRIBUTING.md`](CONTRIBUTING.md).\n"
+        )
+
+    def tearDown(self) -> None:
+        self._tmpdir.cleanup()
+
+    def _run_readme(self, content: str) -> list[str]:
+        (self.root / "README.md").write_text(content, encoding="utf-8")
+        with mock.patch.object(vn, "ROOT", self.root), mock.patch.object(vn, "NOTEBOOK_ROOT", self.root / "notebooks"):
+            return vn.validate_readme(self.notebooks)
+
+    def test_valid_readme_passes(self) -> None:
+        self.assertEqual(self._run_readme(self.valid_readme), [])
+
+        # Valid catalog row with optional title in quotes/parens, angle-bracketed paths,
+        # and title on the inner Colab badge image must pass without false positives
+        with_titles = (
+            self.valid_readme.replace(
+                f"]({self.nb_rel})", f'](<{self.nb_rel}> "Aula 01")'
+            )
+            .replace(
+                "https://colab.research.google.com/assets/colab-badge.svg)",
+                'https://colab.research.google.com/assets/colab-badge.svg "Badge")',
+            )
+            .replace(
+                f"]({vn.COLAB_REPO_URL_PREFIX}{self.nb_rel})",
+                f"](<{vn.COLAB_REPO_URL_PREFIX}{self.nb_rel}> (Colab))",
+            )
+            .replace(
+                "](CONTRIBUTING.md)", "](<CONTRIBUTING.md> (Guia))"
+            )
+        )
+        self.assertEqual(self._run_readme(with_titles), [])
+
+        # Also test inner badge image title using parentheses
+        with_parens_badge = self.valid_readme.replace(
+            "https://colab.research.google.com/assets/colab-badge.svg)",
+            "https://colab.research.google.com/assets/colab-badge.svg (Badge))",
+        )
+        self.assertEqual(self._run_readme(with_parens_badge), [])
+
+    def test_broken_local_link_rejected(self) -> None:
+        for link_md, expected_target in (
+            ("\nVeja [falta](docs/MISSING.md).\n", "docs/MISSING.md"),
+            ('\nVeja [doc](docs/MISSING_TITLE.md "Referência").\n', "docs/MISSING_TITLE.md"),
+            ("\nVeja [doc2](docs/MISSING_SINGLE.md 'Ref').\n", "docs/MISSING_SINGLE.md"),
+            ("\nVeja [doc3](docs/MISSING_PARENS.md (Título)).\n", "docs/MISSING_PARENS.md"),
+            ('\nVeja [ang](<docs/missing file.md> "Com espaco").\n', "docs/missing file.md"),
+            ("\nVeja [ang2](<docs/missing file 2.md> (Com espaco)).\n", "docs/missing file 2.md"),
+        ):
+            with self.subTest(link_md=link_md):
+                errors = self._run_readme(self.valid_readme + link_md)
+                self.assertTrue(
+                    any(f"broken local link {expected_target!r}" in e for e in errors),
+                    errors,
+                )
+
+        # Nested image link inside outer link must detect both broken inner image and broken outer link
+        nested_md = "\n[![alt](docs/missing_img.png)](docs/missing_outer.md)\n"
+        errors_nested = self._run_readme(self.valid_readme + nested_md)
+        self.assertTrue(any("docs/missing_img.png" in e for e in errors_nested), errors_nested)
+        self.assertTrue(any("docs/missing_outer.md" in e for e in errors_nested), errors_nested)
+
+    def test_reference_links_and_fenced_definitions(self) -> None:
+        # Broken reference-style link: [Guia quebrado][guia] + [guia]: docs/inexistente.md
+        broken_ref = self.valid_readme + "\nVeja [Guia quebrado][guia].\n\n[guia]: docs/inexistente.md\n"
+        errors_broken = self._run_readme(broken_ref)
+        self.assertTrue(
+            any("broken local link 'docs/inexistente.md'" in e for e in errors_broken),
+            errors_broken,
+        )
+
+        # Broken collapsed/shortcut reference link with title in parens/single quotes
+        for def_line in (
+            "[guia]: docs/inexistente2.md 'Titulo'\n",
+            "[guia]: <docs/inexistente 3.md> (Titulo)\n",
+        ):
+            with self.subTest(def_line=def_line):
+                errors_col = self._run_readme(self.valid_readme + "\nVeja [guia][].\n\n" + def_line)
+                self.assertTrue(any("broken local link" in e for e in errors_col), errors_col)
+
+        # Valid case-insensitive / whitespace-normalized reference link with <...> and title
+        valid_ref = (
+            self.valid_readme
+            + "\nVeja [Guia valido][Guia  Geral] e [CONTRIBUTING.md].\n\n"
+            + '[guia geral]: <README.md> "Titulo"\n'
+            + "[contributing.md]: CONTRIBUTING.md 'Contrib'\n"
+        )
+        self.assertEqual(self._run_readme(valid_ref), [])
+        resolved_refs = vn._iter_markdown_links(
+            "Veja [Guia valido][Guia  Geral] e [CONTRIBUTING.md].",
+            vn._parse_reference_definitions('[guia geral]: <README.md> "Titulo"\n[contributing.md]: CONTRIBUTING.md'),
+        )
+        self.assertEqual(
+            resolved_refs,
+            [(False, "Guia valido", "README.md"), (False, "CONTRIBUTING.md", "CONTRIBUTING.md")],
+        )
+
+        # Reference definitions inside backtick or tilde fenced blocks must be ignored
+        fenced_defs = (
+            self.valid_readme
+            + "\n```markdown\n[Guia][guia]\n[guia]: docs/inexistente.md\n```\n"
+            + "\n~~~\n[guia2]: docs/inexistente_tilde.md\n~~~\n"
+        )
+        self.assertEqual(self._run_readme(fenced_defs), [])
+
+    def test_mismatched_totals_and_module_count_rejected(self) -> None:
+        bad_nbs = self.valid_readme.replace("**Notebooks:** 1", "**Notebooks:** 99")
+        self.assertTrue(any("declared Notebooks=99, actual=1" in e for e in self._run_readme(bad_nbs)))
+
+        bad_cells = self.valid_readme.replace("2 (1 markdown, 1 código)", "10 (6 markdown, 4 código)")
+        self.assertEqual(self._run_readme(bad_cells), [])
+        with mock.patch("validate_notebooks.ENABLE_README_CELL_COUNTS", True):
+            self.assertTrue(any("declared Células=10" in e for e in self._run_readme(bad_cells)))
+
+        bad_mod = self.valid_readme.replace("| 1 | Base. |", "| 3 | Base. |")
+        self.assertTrue(any("declares 3 notebooks, actual=1" in e for e in self._run_readme(bad_mod)))
+
+    def test_catalog_row_cell_count_colab_url_and_missing_notebook_rejected(self) -> None:
+        bad_row_cells = self.valid_readme.replace("| 2 | Descricao. |", "| 7 | Descricao. |")
+        self.assertEqual(self._run_readme(bad_row_cells), [])
+        with mock.patch("validate_notebooks.ENABLE_README_CELL_COUNTS", True):
+            self.assertTrue(any("declares 7 cells, actual=2" in e for e in self._run_readme(bad_row_cells)))
+
+        bad_colab = self.valid_readme.replace(vn.COLAB_REPO_URL_PREFIX + self.nb_rel, "https://colab.research.google.com/wrong")
+        self.assertTrue(any("unexpected Colab URL" in e for e in self._run_readme(bad_colab)))
+
+        no_rows = self.valid_readme.split("| [`0_1_a.ipynb`]")[0]
+        self.assertTrue(any("missing from the README catalog" in e for e in self._run_readme(no_rows)))
 
 
 if __name__ == "__main__":

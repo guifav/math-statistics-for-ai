@@ -48,6 +48,21 @@ except ModuleNotFoundError:  # pragma: no cover - allows CLI/discovery without n
     CellExecutionError = Exception  # type: ignore[assignment,misc]
 
 
+FORBIDDEN_CELL_TAGS = frozenset({"skip-execution"})
+IGNORED_REPO_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".ipynb_checkpoints",
+        ".mypy_cache",
+        ".pytest_cache",
+        "node_modules",
+    }
+)
+
+
 def _cell_tags(cell) -> list[str]:
     meta = cell.get("metadata")
     if not isinstance(meta, dict):
@@ -58,31 +73,48 @@ def _cell_tags(cell) -> list[str]:
     return [t for t in tags if isinstance(t, str)]
 
 
+def _validate_cell_tags(cell, cell_index_1based: int) -> None:
+    meta = cell.get("metadata")
+    if meta is None:
+        return
+    if not isinstance(meta, dict):
+        raise ValueError(f"cell {cell_index_1based}: cell metadata must be a mapping")
+    tags = meta.get("tags")
+    if tags is None:
+        return
+    if not isinstance(tags, list):
+        raise ValueError(f"cell {cell_index_1based}: metadata.tags must be a list")
+    for tag in tags:
+        if not isinstance(tag, str) or not tag.strip():
+            raise ValueError(
+                f"cell {cell_index_1based}: invalid empty or non-string tag {tag!r}"
+            )
+        if tag in FORBIDDEN_CELL_TAGS:
+            raise ValueError(
+                f"cell {cell_index_1based}: forbidden tag {tag!r} is not allowed"
+            )
+
+
 if NotebookClient is not None:
 
     class _ScaffoldTolerantClient(NotebookClient):
         """NotebookClient subclass that tracks cell execution and blocks skip-execution.
 
-        Disables nbclient's default `skip-execution` behavior and explicitly
-        rejects any cell tagged `skip-execution`.
-        Under strict mode (`allow_errors=False`), errors in `exercise`-only
-        scaffolds are NOT tolerated and propagate as `CellExecutionError`,
-        matching standard Jupyter/Colab "Run All" behaviour. Under non-strict
-        mode (`allow_errors=True`), cell errors are recorded in cell outputs
-        without aborting execution.
+        Disables nbclient's default `skip-execution` behavior via an unreachable
+        sentinel tag and explicitly rejects empty/invalid tags and `skip-execution`.
+        Under strict mode (`allow_errors=False`, `force_raise_errors=True`), errors
+        in any cell (including `exercise`-only scaffolds and `raises-exception`)
+        abort execution as `CellExecutionError`.
         """
 
-        skip_cells_with_tag = ""
+        skip_cells_with_tag = "__disabled_skip_tag__"
         last_cell_index: int | None = None
 
         async def async_execute_cell(
             self, cell, cell_index, execution_count=None, store_history=True
         ):
             self.last_cell_index = cell_index
-            if "skip-execution" in _cell_tags(cell):
-                raise ValueError(
-                    f"cell {cell_index + 1}: forbidden tag 'skip-execution' is not allowed"
-                )
+            _validate_cell_tags(cell, cell_index + 1)
             return await super().async_execute_cell(
                 cell, cell_index, execution_count=execution_count, store_history=store_history
             )
@@ -239,17 +271,23 @@ def execute_one(
         rec["scaffold_cells"] = n_scaffold
 
         for idx, cell in enumerate(nb.cells, start=1):
-            if "skip-execution" in _cell_tags(cell):
-                precheck_error_cell = idx
-                raise ValueError(
-                    f"cell {idx}: forbidden tag 'skip-execution' is not allowed"
-                )
+            precheck_error_cell = idx
+            _validate_cell_tags(cell, idx)
+        precheck_error_cell = None
+
+        # Clear any pre-existing execution_count/outputs on code cells in memory so
+        # stale metadata can never mask a silently skipped cell.
+        for cell in nb.cells:
+            if cell.cell_type == "code":
+                cell.execution_count = None
+                cell.outputs = []
 
         client = _ScaffoldTolerantClient(
             nb,
             timeout=timeout,
             kernel_name="python3",
             allow_errors=allow_errors,
+            force_raise_errors=not allow_errors,
             resources={"metadata": {"path": str(path.parent)}},
         )
         client.execute()
@@ -352,10 +390,20 @@ def _paths_collide(a: Path, b: Path) -> bool:
     return False
 
 
-def _all_repo_notebooks() -> list[Path]:
-    if not NB_ROOT.exists():
+def _iter_ipynb_under(base: Path) -> list[Path]:
+    if not base.exists():
         return []
-    return sorted(NB_ROOT.rglob("*.ipynb"))
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_REPO_DIRS)
+        for fname in sorted(filenames):
+            if fname.endswith(".ipynb"):
+                found.append(Path(dirpath) / fname)
+    return found
+
+
+def _all_repo_notebooks() -> list[Path]:
+    return list(dict.fromkeys([*_iter_ipynb_under(ROOT), *_iter_ipynb_under(NB_ROOT)]))
 
 
 def main() -> int:

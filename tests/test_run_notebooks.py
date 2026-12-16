@@ -203,6 +203,48 @@ class RunNotebooksCLITestCase(unittest.TestCase):
         self.assertIn("collides", stderr_buf.getvalue())
         self.assertEqual(other_repo_nb.read_text(encoding="utf-8"), other_content)
 
+    def test_report_collision_against_notebook_outside_notebooks_dir(self) -> None:
+        fake_root = self.tmpdir / "repo"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        fixture_dir = fake_root / "tests" / "fixtures"
+        nb_dir.mkdir(parents=True)
+        fixture_dir.mkdir(parents=True)
+        selected = nb_dir / "0_1_sel.ipynb"
+        outside_nb = fixture_dir / "other.ipynb"
+        selected.write_text(json.dumps(_minimal_nb([_md("# S", "m1"), _code("x = 1", "c1")])), encoding="utf-8")
+        outside_content = json.dumps(_minimal_nb([_md("# Fixture", "m1"), _code("z = 3", "c1")]))
+        outside_nb.write_text(outside_content, encoding="utf-8")
+
+        stderr_buf = io.StringIO()
+        argv = [
+            str(RUN_NOTEBOOKS_SCRIPT),
+            "--single",
+            str(selected),
+            "--no-write",
+            "--report",
+            str(outside_nb),
+        ]
+        with mock.patch.object(rn, "ROOT", fake_root), mock.patch.object(
+            rn, "NB_ROOT", fake_root / "notebooks"
+        ), mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr_buf):
+            rc = rn.main()
+
+        self.assertEqual(rc, 2)
+        self.assertIn("collides", stderr_buf.getvalue())
+        self.assertEqual(outside_nb.read_text(encoding="utf-8"), outside_content)
+
+    def test_run_cli_passes_default_and_custom_timeout_to_subprocess(self) -> None:
+        exec_case = RunNotebooksExecutionTestCase("test_valid_notebook_no_write_strict_exit_0_and_intact")
+        with mock.patch("subprocess.run") as mock_run:
+            self._run_cli("--help")
+            self.assertEqual(mock_run.call_args.kwargs["timeout"], 120)
+            self._run_cli("--help", timeout=45)
+            self.assertEqual(mock_run.call_args.kwargs["timeout"], 45)
+            exec_case._run_cli("--help")
+            self.assertEqual(mock_run.call_args.kwargs["timeout"], 120)
+            exec_case._run_cli("--help", timeout=33)
+            self.assertEqual(mock_run.call_args.kwargs["timeout"], 33)
+
     def test_execution_test_case_fails_hard_when_nbclient_missing(self) -> None:
         # Astra A50: RunNotebooksExecutionTestCase must not be decorated with skipUnless
         self.assertFalse(getattr(RunNotebooksExecutionTestCase, "__unittest_skip__", False))
@@ -450,7 +492,7 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
         self.assertEqual(len(sol_outputs), 1)
         self.assertEqual(sol_outputs[0]["output_type"], "stream")
         self.assertEqual(sol_outputs[0]["name"], "stdout")
-        self.assertIn("42", "".join(sol_outputs[0]["text"]))
+        self.assertEqual("".join(sol_outputs[0]["text"]).strip(), "42")
 
     def test_non_strict_mode_does_not_write_tracebacks_and_exits_1(self) -> None:
         nb = self._write_nb(
@@ -586,6 +628,72 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
         self.assertEqual(n_errs, 1)
         self.assertEqual(first_cell, 1)
         self.assertIn("UnexecutedCellError", first_err or "")
+
+        # Empty/invalid tag (e.g. tags=[""]) with pre-existing execution_count=1 must be rejected
+        nb_empty_tag = _minimal_nb(
+            [
+                _md("# Empty tag", "m1"),
+                {
+                    **_code("1 / 0", "c1", tags=[""]),
+                    "execution_count": 1,
+                },
+            ]
+        )
+        nb_empty_path = self.tmpdir / "empty_tag.ipynb"
+        nb_empty_path.write_text(json.dumps(nb_empty_tag, indent=2), encoding="utf-8")
+        rec_empty_tag = rn.execute_one(nb_empty_path, timeout=30, allow_errors=False, write=False)
+        self.assertEqual(rec_empty_tag["status"], "exception")
+        self.assertEqual(rec_empty_tag["first_error_cell"], 2)
+        self.assertIn("invalid empty or non-string tag", rec_empty_tag["first_error"] or "")
+
+        # Even if NotebookClient.async_execute_cell silently skipped a code cell with
+        # stale execution_count=1, clearing counts + check_unexecuted=True catches it
+        nb_stale_path = self.tmpdir / "stale_skipped.ipynb"
+        nb_stale_path.write_text(
+            json.dumps(
+                _minimal_nb(
+                    [
+                        _md("# Stale", "m1"),
+                        {**_code("x = 1", "c1"), "execution_count": 1},
+                    ]
+                ),
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        async def _silent_skip(self_client, cell, cell_index, execution_count=None, store_history=True):
+            return cell
+
+        with mock.patch.object(rn.NotebookClient, "async_execute_cell", _silent_skip):
+            rec_skipped = rn.execute_one(nb_stale_path, timeout=30, allow_errors=False, write=False)
+        self.assertEqual(rec_skipped["n_errors"], 1)
+        self.assertEqual(rec_skipped["first_error_cell"], 2)
+        self.assertIn("UnexecutedCellError", rec_skipped["first_error"] or "")
+
+    def test_strict_mode_aborts_even_with_raises_exception_tag(self) -> None:
+        nb_path = self._write_nb(
+            "raises_tag.ipynb",
+            [
+                _md("# Raises-exception tag under --strict", "m1"),
+                _code("1 / 0", "c1", tags=["raises-exception"]),
+                _code("after = 123\nprint(after)", "c2"),
+            ],
+        )
+        captured_nb = {}
+        orig_execute = rn._ScaffoldTolerantClient.execute
+
+        def _spy_execute(self_client, *args, **kwargs):
+            captured_nb["nb"] = self_client.nb
+            return orig_execute(self_client, *args, **kwargs)
+
+        with mock.patch.object(rn._ScaffoldTolerantClient, "execute", _spy_execute):
+            rec = rn.execute_one(nb_path, timeout=30, allow_errors=False, write=False)
+
+        self.assertEqual(rec["status"], "cell_error")
+        self.assertEqual(rec["first_error_cell"], 2)
+        self.assertIn("ZeroDivisionError", rec["first_error"] or "")
+        # Cell 3 must NOT have been executed after cell 2 raised under --strict
+        self.assertIsNone(captured_nb["nb"]["cells"][2]["execution_count"])
 
 
 if __name__ == "__main__":

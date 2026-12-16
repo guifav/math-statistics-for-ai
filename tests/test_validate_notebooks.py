@@ -263,6 +263,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "%%time\nx =",
             "%matplotlib inline\ndef broken(:",
             "!echo ok\nx = (",
+            "%matplotlib inline\nbroken( = !ls",
         ):
             with self.subTest(bad_src=bad_src):
                 nb_bad = _base_notebook(
@@ -278,6 +279,10 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "%matplotlib inline\n!echo ok",
             "%%bash\ndef not_python(:\necho ok",
             "%%time\nx = 1 + 2\nprint(x)",
+            "%matplotlib inline\nfiles = !ls\nprint(files)",
+            "%matplotlib inline\nfiles = %pwd\nprint(files)",
+            "%matplotlib inline\na, b = !echo hi\nprint(a, b)",
+            '%matplotlib inline\nlog("a=%s", 1)',
         ):
             with self.subTest(ok_src=ok_src):
                 nb_magic = _base_notebook(
@@ -534,6 +539,16 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         )
         self.assertTrue(any("invalid cell id" in e for e in self._validate(nb_long_id)))
 
+        nb_newline_id = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("x = 1", cell_id=("a" * 64) + "\n", execution_count=1),
+            ],
+            nbformat=4,
+            nbformat_minor=5,
+        )
+        self.assertTrue(any("invalid cell id" in e for e in self._validate(nb_newline_id)))
+
         nb_exact_64_id = _base_notebook(
             cells=[
                 _header_cell(),
@@ -727,11 +742,19 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         )
         self.assertTrue(any("code line has comment glued after word" in e for e in self._validate(nb_comment)))
 
+        nb_inner_comment = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell("# Estatistica descritiva# Calcule a media\nmedia = 1", cell_id="c1", execution_count=1),
+            ]
+        )
+        self.assertTrue(any("code line has comment glued after word" in e for e in self._validate(nb_inner_comment)))
+
         nb_ok = _base_notebook(
             cells=[
                 _header_cell(),
                 _code_cell("valor = 1  # Comentario separado\nprint(valor)", cell_id="c1", execution_count=1),
-                _code_cell('url = "https://example.com/docs#Overview"\nprint(url)', cell_id="c2", execution_count=2),
+                _code_cell('url = "https://example.com/docs#Overview"\n# Veja https://example.com/docs#Overview\nprint(url)', cell_id="c2", execution_count=2),
             ]
         )
         self.assertEqual(self._validate(nb_ok), [])
@@ -1516,42 +1539,65 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(any("notebook has no code cells" in e for e in errors_md), errors_md)
 
     def test_invalid_cell_type_and_forbidden_skip_execution_tag(self) -> None:
-        nb_bad_type = _base_notebook(
-            cells=[
-                _header_cell(),
-                {"cell_type": "bogus", "id": "b1", "metadata": {}, "source": "abc"},
-                _code_cell("x = 1", cell_id="c1", execution_count=1),
-            ]
-        )
-        errors_type = self._validate(nb_bad_type)
-        self.assertTrue(any("invalid cell_type 'bogus'" in e for e in errors_type), errors_type)
-
-        for cell in (
-            _code_cell("x = 1", cell_id="c1", execution_count=1, tags=["skip-execution"]),
-            _md_cell("Texto", cell_id="m1", tags=["skip-execution"]),
-        ):
-            with self.subTest(cell_type=cell["cell_type"]):
-                nb_skip = _base_notebook(
+        for bad_type in ("bogus", [], {}):
+            with self.subTest(bad_type=bad_type):
+                nb_bad_type = _base_notebook(
                     cells=[
                         _header_cell(),
-                        cell,
-                        _code_cell("y = 2", cell_id="c2", execution_count=1 if cell["cell_type"] != "code" else 2),
+                        {"cell_type": bad_type, "id": "b1", "metadata": {}, "source": "abc"},
+                        _code_cell("x = 1", cell_id="c1", execution_count=1),
                     ]
                 )
-                errors_skip = self._validate(nb_skip)
-                self.assertTrue(
-                    any("forbidden tag 'skip-execution'" in e for e in errors_skip),
-                    errors_skip,
-                )
+                errors_type = self._validate(nb_bad_type)
+                self.assertTrue(any("invalid cell_type" in e for e in errors_type), errors_type)
+
+        for bad_tag in ("skip-execution", "", "   ", 123):
+            for cell in (
+                _code_cell("x = 1", cell_id="c1", execution_count=1, tags=[bad_tag]),  # type: ignore[list-item]
+                _md_cell("Texto", cell_id="m1", tags=[bad_tag]),  # type: ignore[list-item]
+            ):
+                with self.subTest(cell_type=cell["cell_type"], bad_tag=bad_tag):
+                    nb_tag = _base_notebook(
+                        cells=[
+                            _header_cell(),
+                            cell,
+                            _code_cell("y = 2", cell_id="c2", execution_count=1 if cell["cell_type"] != "code" else 2),
+                        ]
+                    )
+                    errors_tag = self._validate(nb_tag)
+                    expected_msg = (
+                        "forbidden tag 'skip-execution'"
+                        if bad_tag == "skip-execution"
+                        else "invalid empty or non-string tag"
+                    )
+                    self.assertTrue(any(expected_msg in e for e in errors_tag), errors_tag)
+
+        nb_nonlist_tags = _base_notebook(
+            cells=[
+                _header_cell(),
+                {"cell_type": "code", "id": "c1", "metadata": {"tags": "exercise"}, "execution_count": 1, "outputs": [], "source": "x = 1"},
+            ]
+        )
+        self.assertTrue(any("metadata.tags must be a list" in e for e in self._validate(nb_nonlist_tags)))
 
     def test_malformed_json_shapes_and_non_int_execution_count_handled_gracefully(self) -> None:
         for payload, expected in (
             ("[]", "notebook root must be a JSON object"),
             ('{"cells": "bad"}', "notebook 'cells' must be a list"),
+            ('{"cells": null}', "notebook 'cells' must be a list"),
         ):
             with self.subTest(payload=payload):
                 errors = self._validate(payload)
                 self.assertTrue(any(expected in e for e in errors), errors)
+
+        nb_bad_source = _base_notebook(
+            cells=[
+                _header_cell(),
+                {"cell_type": "code", "id": "c1", "metadata": {}, "execution_count": 1, "outputs": [], "source": [None]},
+            ]
+        )
+        errors_src = self._validate(nb_bad_source)
+        self.assertTrue(any("invalid cell 'source'" in e for e in errors_src), errors_src)
 
         nb_bad_ec = _base_notebook(
             cells=[
@@ -1564,30 +1610,52 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         self.assertTrue(any("invalid execution_count '1'" in e for e in errors_ec), errors_ec)
         self.assertTrue(any("invalid execution_count True" in e for e in errors_ec), errors_ec)
 
-        nb_bad_cell = _base_notebook(
-            cells=[
-                _header_cell(),
-                "not-a-dict",  # type: ignore[list-item]
-                _code_cell("x = 1", cell_id="c1", execution_count=1),
-            ]
-        )
-        errors_cell = self._validate(nb_bad_cell)
-        self.assertTrue(any("cell must be a JSON object" in e for e in errors_cell), errors_cell)
+        for bad_cell in ("not-a-dict", None):
+            nb_bad_cell = _base_notebook(
+                cells=[
+                    _header_cell(),
+                    bad_cell,  # type: ignore[list-item]
+                    _code_cell("x = 1", cell_id="c1", execution_count=1),
+                ]
+            )
+            errors_cell = self._validate(nb_bad_cell)
+            self.assertTrue(any("cell must be a JSON object" in e for e in errors_cell), errors_cell)
 
     def test_sensitive_paths_in_outputs_metadata_and_user_home_rejected(self) -> None:
-        # Leak in stream output (/tmp/)
-        nb_tmp_out = _base_notebook(
-            cells=[
-                _header_cell(),
-                _code_cell(
-                    "print('ok')",
-                    cell_id="c1",
-                    execution_count=1,
-                    outputs=[{"output_type": "stream", "name": "stdout", "text": ["/tmp/leak/file.csv\n"]}],
-                ),
-            ]
-        )
-        self.assertTrue(any("non-portable temporary path" in e for e in self._validate(nb_tmp_out)))
+        # Leak in stream output (/tmp/) including split fragments across list items
+        for text_payload in (["/tmp/leak/file.csv\n"], ["/tm", "p/file.csv\n"]):
+            with self.subTest(text_payload=text_payload):
+                nb_tmp_out = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _code_cell(
+                            "print('ok')",
+                            cell_id="c1",
+                            execution_count=1,
+                            outputs=[{"output_type": "stream", "name": "stdout", "text": text_payload}],
+                        ),
+                    ]
+                )
+                self.assertTrue(any("non-portable temporary path" in e for e in self._validate(nb_tmp_out)))
+
+        # Leak inside textual image/svg+xml output
+        for svg_payload in (
+            "<svg><text>/Users/alice/secret.csv</text></svg>",
+            ["<svg>", "<text>/Users/alice", "/secret.csv</text></svg>"],
+        ):
+            with self.subTest(svg_payload=svg_payload):
+                nb_svg = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _code_cell(
+                            "display_svg()",
+                            cell_id="c1",
+                            execution_count=1,
+                            outputs=[{"output_type": "display_data", "data": {"image/svg+xml": svg_payload}}],
+                        ),
+                    ]
+                )
+                self.assertTrue(any("non-portable user home path" in e for e in self._validate(nb_svg)))
 
         # Leak in cell metadata and notebook metadata (/Users/, /home/)
         nb_user_meta = _base_notebook(
@@ -1673,6 +1741,98 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
             errors = vn.validate_repository()
         self.assertTrue(any("catalog not found" in e for e in errors), errors)
+
+    def test_validate_repository_handles_malformed_notebooks_without_crashing(self) -> None:
+        fake_root = self.tmpdir / "repo_malformed"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        nb_dir.mkdir(parents=True)
+        (fake_root / "README.md").write_text("# OK\n", encoding="utf-8")
+        files = {
+            "notebooks/00-matematica/0_1_list.ipynb": "[]",
+            "notebooks/00-matematica/0_2_null_cells.ipynb": '{"cells": null}',
+            "notebooks/00-matematica/0_3_null_item.ipynb": '{"cells": [null]}',
+        }
+        for rel, content in files.items():
+            (fake_root / rel).write_text(content, encoding="utf-8")
+        _write_min_catalog(fake_root, list(files))
+
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
+            errors = vn.validate_repository()
+        self.assertTrue(any("0_1_list.ipynb: notebook root must be a JSON object" in e for e in errors), errors)
+        self.assertTrue(any("0_2_null_cells.ipynb: notebook 'cells' must be a list" in e for e in errors), errors)
+        self.assertTrue(any("0_3_null_item.ipynb: cell 1: cell must be a JSON object" in e for e in errors), errors)
+
+    def test_validate_repository_relative_paths_and_readme_link_checks(self) -> None:
+        fake_root = self.tmpdir / "repo_links"
+        dir_00 = fake_root / "notebooks" / "00-matematica"
+        dir_01 = fake_root / "notebooks" / "01-estatistica"
+        dir_00.mkdir(parents=True)
+        dir_01.mkdir(parents=True)
+
+        # 0_1 uses wrong repo-relative path 'notebooks/01-estatistica/1_1_ok.ipynb'
+        # instead of '../01-estatistica/1_1_ok.ipynb'
+        nb_00 = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("Link errado: [alvo](notebooks/01-estatistica/1_1_ok.ipynb)", cell_id="m1"),
+                _code_cell("x = 1", cell_id="c1", execution_count=1),
+            ]
+        )
+        nb_01 = _base_notebook(
+            cells=[
+                _header_cell(),
+                _md_cell("Link correto: [volta](../00-matematica/0_1_ok.ipynb)", cell_id="m1"),
+                _code_cell("y = 2", cell_id="c1", execution_count=1),
+            ]
+        )
+        (dir_00 / "0_1_ok.ipynb").write_text(json.dumps(nb_00), encoding="utf-8")
+        (dir_01 / "1_1_ok.ipynb").write_text(json.dumps(nb_01), encoding="utf-8")
+        (fake_root / "README.md").write_text(
+            '# Repo\n\nVeja [doc](docs/inexistente.md "Referência").\n',
+            encoding="utf-8",
+        )
+        catalog = {
+            "versao": 1,
+            "modulos": [
+                {"id": "00", "titulo": "Matemática", "pasta": "notebooks/00-matematica"},
+                {"id": "01", "titulo": "Estatística", "pasta": "notebooks/01-estatistica"},
+            ],
+            "notebooks": [
+                {
+                    "arquivo": "notebooks/00-matematica/0_1_ok.ipynb",
+                    "modulo": "00",
+                    "tempo_estimado_horas": [2, 4],
+                    "tempo_origem": "estimativa",
+                    "pre_requisitos": [],
+                    "pre_requisitos_origem": "sequencia",
+                },
+                {
+                    "arquivo": "notebooks/01-estatistica/1_1_ok.ipynb",
+                    "modulo": "01",
+                    "tempo_estimado_horas": [2, 4],
+                    "tempo_origem": "estimativa",
+                    "pre_requisitos": ["0_1_ok"],
+                    "pre_requisitos_origem": "sequencia",
+                },
+            ],
+        }
+        (fake_root / "notebooks" / vn.CATALOG_NAME).write_text(json.dumps(catalog), encoding="utf-8")
+
+        with mock.patch.object(vn, "ROOT", fake_root), mock.patch.object(vn, "NOTEBOOK_ROOT", fake_root / "notebooks"):
+            errors = vn.validate_repository()
+
+        self.assertTrue(
+            any("0_1_ok.ipynb:" in e and "references missing notebook notebooks/01-estatistica/1_1_ok.ipynb" in e for e in errors),
+            errors,
+        )
+        self.assertFalse(
+            any("1_1_ok.ipynb:" in e and "references missing notebook" in e for e in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("README.md: broken local link 'docs/inexistente.md'" in e for e in errors),
+            errors,
+        )
 
 
 def _nb_with_header(extra_header: str = "") -> dict:
@@ -1999,9 +2159,14 @@ class ValidateReadmeTestCase(unittest.TestCase):
         self.assertEqual(self._run_readme(self.valid_readme), [])
 
     def test_broken_local_link_rejected(self) -> None:
-        bad = self.valid_readme + "\nVeja [falta](docs/MISSING.md).\n"
-        errors = self._run_readme(bad)
-        self.assertTrue(any("broken local link 'docs/MISSING.md'" in e for e in errors), errors)
+        for link_md in (
+            "\nVeja [falta](docs/MISSING.md).\n",
+            '\nVeja [doc](docs/MISSING_TITLE.md "Referência").\n',
+            "\nVeja [doc2](docs/MISSING_SINGLE.md 'Ref').\n",
+        ):
+            with self.subTest(link_md=link_md):
+                errors = self._run_readme(self.valid_readme + link_md)
+                self.assertTrue(any("broken local link" in e for e in errors), errors)
 
     def test_mismatched_totals_and_module_count_rejected(self) -> None:
         bad_nbs = self.valid_readme.replace("**Notebooks:** 1", "**Notebooks:** 99")

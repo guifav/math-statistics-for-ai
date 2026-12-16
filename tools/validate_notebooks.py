@@ -28,7 +28,7 @@ ABS_USER_HOME_PATH_RE = re.compile(
 VALID_CELL_TYPES = frozenset({"code", "markdown", "raw"})
 FORBIDDEN_CELL_TAGS = frozenset({"skip-execution"})
 BINARY_DATA_KEYS = frozenset(
-    {"image/png", "image/jpeg", "image/svg+xml", "application/pdf", "application/octet-stream"}
+    {"image/png", "image/jpeg", "application/pdf", "application/octet-stream"}
 )
 COLAB_REPO_URL_PREFIX = "https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/"
 # Adiada para Onda 3 apos merge de #85-#90 e recontagem final do README.md
@@ -55,8 +55,8 @@ CODE_KEYWORDS_IN_COMMENT_RE = re.compile(
     r"\b(def|import|from|return|class|for|while|if|elif|else|print|lambda|with|try|except)\b\s*[\(:]?"
 )
 
-# nbformat 4.5+ requires every cell to carry an id matching ^[a-zA-Z0-9_-]{1,64}$.
-CELL_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+# nbformat 4.5+ requires every cell to carry an id matching ^[a-zA-Z0-9_-]{1,64}\Z.
+CELL_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}\Z")
 
 # Markdown cells whose source looks like Python code (multiple top-level
 # Python statements + a print/import) usually indicate a cell that was meant
@@ -142,6 +142,7 @@ GLUED_STMT_PRINT_RE = re.compile(r"[\)\}\]]print\(")
 GLUED_COMMENT_AFTER_WORD_RE = re.compile(r"[a-z]{3,}#\s*[A-Z]")
 TRAILING_LOWER_WORD_RE = re.compile(r"[a-z]{3,}$")
 COMMENT_STARTS_UPPER_RE = re.compile(r"^#\s*[A-Z]")
+INNER_COMMENT_GLUED_HASH_RE = re.compile(r"[A-Za-z0-9_]#")
 
 # Rule 15: residual corruption from an automated legacy-placeholder
 # replacement that turned Portuguese `todo`/`todos`/`metodo` into
@@ -511,8 +512,10 @@ def iter_notebooks() -> list[Path]:
 def source_text(cell: dict) -> str:
     source = cell.get("source", "")
     if isinstance(source, list):
-        return "".join(source)
-    return str(source)
+        return "".join(part for part in source if isinstance(part, str))
+    if source is None:
+        return ""
+    return source if isinstance(source, str) else str(source)
 
 
 def should_parse_python(source: str) -> bool:
@@ -575,6 +578,9 @@ def _md_looks_like_python(text: str) -> bool:
 
 PYTHON_CELL_MAGICS = frozenset({"%%time", "%%timeit", "%%capture", "%%python", "%%python3"})
 LINE_MAGIC_RE = re.compile(r"^(?:%[A-Za-z_]\w*(?:\s|$)|!)")
+LINE_MAGIC_ASSIGN_RE = re.compile(
+    r"^([ \t]*)(.+?)(?<![=!<>])=[ \t]*(?:![^\n]*|%[A-Za-z_]\w*(?:[ \t][^\n]*)?)\r?\n?\Z"
+)
 
 
 def _scan_line_syntax_state(
@@ -690,16 +696,31 @@ def _prepare_python_source(text: str) -> str | None:
     prev_backslash = False
     for line in lines:
         stripped = line.lstrip()
+        magic_assign = None
         if (
             in_triple is None
             and in_single is None
             and bracket_depth == 0
             and not prev_backslash
-            and LINE_MAGIC_RE.match(stripped)
         ):
+            if LINE_MAGIC_RE.match(stripped):
+                newline = "\n" if line.endswith("\n") else ""
+                indent = line[: len(line) - len(line.lstrip(" \t"))]
+                out.append(f"{indent}pass{newline}" if indent else newline)
+                prev_backslash = False
+                continue
+            m_assign = LINE_MAGIC_ASSIGN_RE.match(line)
+            if m_assign:
+                indent, lhs = m_assign.group(1), m_assign.group(2).strip()
+                try:
+                    ast.parse(f"{lhs} = None")
+                    magic_assign = (indent, lhs)
+                except SyntaxError:
+                    magic_assign = None
+        if magic_assign is not None:
             newline = "\n" if line.endswith("\n") else ""
-            indent = line[: len(line) - len(line.lstrip(" \t"))]
-            out.append(f"{indent}pass{newline}" if indent else newline)
+            indent, lhs = magic_assign
+            out.append(f"{indent}{lhs} = None{newline}")
             prev_backslash = False
         else:
             out.append(line)
@@ -1424,7 +1445,12 @@ def _find_invalid_forward_methods(tree: ast.Module) -> list[str]:
 
 
 def _iter_inspectable_strings(obj: object) -> list[str]:
-    """Collect text strings from nested JSON structures, skipping binary media payloads."""
+    """Collect text strings from nested JSON structures, skipping binary media payloads.
+
+    Contiguous string items inside lists (e.g. multi-line `outputs[].text` or
+    `image/svg+xml` line arrays) are also joined so path fragments split across
+    list entries (`["/tm", "p/file.csv"]`) are still inspected intact.
+    """
     out: list[str] = []
     stack: list[object] = [obj]
     while stack:
@@ -1432,6 +1458,18 @@ def _iter_inspectable_strings(obj: object) -> list[str]:
         if isinstance(cur, str):
             out.append(cur)
         elif isinstance(cur, list):
+            str_run: list[str] = []
+            for item in cur:
+                if isinstance(item, str):
+                    str_run.append(item)
+                else:
+                    if len(str_run) > 1:
+                        out.append("".join(str_run))
+                        out.append("\n".join(str_run))
+                    str_run = []
+            if len(str_run) > 1:
+                out.append("".join(str_run))
+                out.append("\n".join(str_run))
             stack.extend(reversed(cur))
         elif isinstance(cur, dict):
             for k, v in reversed(list(cur.items())):
@@ -1463,11 +1501,12 @@ def _check_sensitive_paths(path: Path, location: str, text: str) -> list[str]:
 
 
 def _find_glued_comment_after_word(text: str) -> str | None:
-    """Rule 13: detect `# Comment` glued to an identifier without whitespace.
+    """Rule 13: detect `# Comment` glued to an identifier or earlier comment.
 
     Inspects Python `COMMENT` tokens from the prepared source so `#` inside
     string literals (e.g. URL fragments like `https://example.com/docs#Overview`)
-    never triggers false positives.
+    never triggers false positives, while detecting both `word# Comment` and
+    glued `# comment 1# comment 2` inside a single comment token.
     """
     prepared = _prepare_python_source(text)
     if prepared is None:
@@ -1477,6 +1516,9 @@ def _find_glued_comment_after_word(text: str) -> str | None:
             if tok.type == tokenize.COMMENT:
                 before = tok.line[: tok.start[1]]
                 if TRAILING_LOWER_WORD_RE.search(before) and COMMENT_STARTS_UPPER_RE.match(tok.string):
+                    return tok.line.strip()
+                inner_scrubbed = URL_SPAN_RE.sub(" ", tok.string[1:])
+                if INNER_COMMENT_GLUED_HASH_RE.search(inner_scrubbed):
                     return tok.line.strip()
         return None
     except (tokenize.TokenError, IndentationError):
@@ -1557,9 +1599,17 @@ def validate_notebook(
             previous_markdown_norm = None
             continue
 
+        raw_source = cell.get("source")
+        if not (
+            isinstance(raw_source, str)
+            or (isinstance(raw_source, list) and all(isinstance(part, str) for part in raw_source))
+        ):
+            errors.append(
+                f"{path}: cell {cell_index}: invalid cell 'source' (must be a string or list of strings)"
+            )
         text = source_text(cell)
         cell_type = cell.get("cell_type")
-        if cell_type not in VALID_CELL_TYPES:
+        if not isinstance(cell_type, str) or cell_type not in VALID_CELL_TYPES:
             errors.append(
                 f"{path}: cell {cell_index}: invalid cell_type {cell_type!r} "
                 f"(expected one of {', '.join(sorted(VALID_CELL_TYPES))})"
@@ -1591,15 +1641,9 @@ def validate_notebook(
             ref = match.group(1)
             if "/" in ref:
                 if notebook_paths is not None:
-                    if ref.startswith("notebooks/"):
-                        found_ref = (ROOT / ref).resolve() in notebook_paths
-                    else:
-                        found_ref = (path.parent / ref).resolve() in notebook_paths
+                    found_ref = (path.parent / ref).resolve() in notebook_paths
                 else:
-                    if ref.startswith("notebooks/"):
-                        found_ref = (ROOT / ref).is_file()
-                    else:
-                        found_ref = (path.parent / ref).is_file()
+                    found_ref = (path.parent / ref).is_file()
                 if not found_ref:
                     errors.append(
                         f"{path}: cell {cell_index}: references missing notebook {ref}"
@@ -1612,10 +1656,10 @@ def validate_notebook(
         # Rule 6: every cell must carry a valid, unique id (1..64 chars) in nbformat 4.5+.
         if requires_cell_ids:
             cell_id = cell.get("id")
-            if not isinstance(cell_id, str) or not cell_id or not CELL_ID_RE.match(cell_id):
+            if not isinstance(cell_id, str) or not CELL_ID_RE.fullmatch(cell_id):
                 errors.append(
                     f"{path}: cell {cell_index}: invalid cell id {cell_id!r} "
-                    f"(must match ^[a-zA-Z0-9_-]{{1,64}}$)"
+                    f"(must match ^[a-zA-Z0-9_-]{{1,64}}\\Z)"
                 )
             elif cell_id in seen_cell_ids:
                 errors.append(
@@ -1763,6 +1807,16 @@ def validate_notebook(
         # Exercise-tagged cells are deliberately scaffolded for students
         # (e.g. `None  # sua resposta aqui`), so we skip them to avoid noise.
         cell_tags = _cell_tags(cell)
+        if isinstance(cell_meta, dict) and "tags" in cell_meta:
+            raw_tags = cell_meta.get("tags")
+            if raw_tags is not None and not isinstance(raw_tags, list):
+                errors.append(f"{path}: cell {cell_index}: metadata.tags must be a list")
+            elif isinstance(raw_tags, list):
+                for raw_tag in raw_tags:
+                    if not isinstance(raw_tag, str) or not raw_tag.strip():
+                        errors.append(
+                            f"{path}: cell {cell_index}: invalid empty or non-string tag {raw_tag!r}"
+                        )
         for forbidden_tag in sorted(FORBIDDEN_CELL_TAGS & set(cell_tags)):
             errors.append(
                 f"{path}: cell {cell_index}: forbidden tag {forbidden_tag!r} is not allowed"
@@ -1936,8 +1990,17 @@ def declared_tempo(path: Path) -> list[int] | None:
         nb = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
-    cells = nb.get("cells", [])[:CATALOG_HEADER_CELLS]
-    head = "\n".join(source_text(c) for c in cells if c.get("cell_type") == "markdown")
+    if not isinstance(nb, dict):
+        return None
+    raw_cells = nb.get("cells")
+    if not isinstance(raw_cells, list):
+        return None
+    cells = raw_cells[:CATALOG_HEADER_CELLS]
+    head = "\n".join(
+        source_text(c)
+        for c in cells
+        if isinstance(c, dict) and c.get("cell_type") == "markdown"
+    )
     match = HEADER_TEMPO_RE.search(head)
     if not match:
         return None
@@ -2121,7 +2184,9 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
     return errors
 
 
-README_MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
+README_MD_LINK_RE = re.compile(
+    r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+)
 README_NOTEBOOK_TOTAL_RE = re.compile(r"\*\*Notebooks:\*\*\s*(\d+)")
 README_CELL_TOTAL_RE = re.compile(
     r"\*\*C[ée]lulas:\*\*\s*(\d+)\s*\((\d+)\s*markdown,\s*(\d+)\s*c[óo]digo\)"

@@ -211,7 +211,6 @@
       ],
       "tempo_origem": "notebook",
       "pre_requisitos": [
-        "0_5_calculo_integrais_series",
         "0_6_probabilidade_fundamentos",
         "0_7_probabilidade_avancada",
         "1_1_estatistica_descritiva"

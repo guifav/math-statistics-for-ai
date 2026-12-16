@@ -29,15 +29,25 @@ cd math-statistics-for-ai
 
 Use **Python 3.11 ou 3.12** (versões suportadas pelos wheels PyTorch CUDA 12.4). Crie o ambiente virtual e atualize o `pip`:
 
+- **Linux / macOS (bash/zsh):**
+
 ```bash
-python3.12 -m venv .venv
+python3.12 -m venv .venv   # ou python3.11 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+- **Windows (PowerShell):**
+
+```powershell
+py -3.12 -m venv .venv    # ou py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 ```
 
 Escolha o perfil de instalação:
 
-- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão):
+- Ambiente completo (padrão PyPI, todos os 58 notebooks — no macOS Apple Silicon/Windows instala CPU/MPS; no Linux o PyPI distribui wheels PyTorch com dependências CUDA padrão. Como `torch>=2.6` não possui wheels oficiais para macOS Intel `x86_64`, use o Google Colab ou `requirements-base.txt` em Macs Intel):
 
 ```bash
 python -m pip install -r requirements.txt
@@ -53,8 +63,8 @@ python -m pip install -r requirements-base.txt
 
 ```bash
 python -m pip install -r requirements-base.txt
-python -m pip install 'torch>=2.2,<3' 'torchvision>=0.17,<1' --index-url https://download.pytorch.org/whl/cpu
-python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'torch>=2.6,<3' 'torchvision>=0.21,<1' --index-url https://download.pytorch.org/whl/cpu
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
 
 - Ambiente completo com GPU NVIDIA (CUDA 12.4, Linux/Windows, Python 3.11 ou 3.12):
@@ -62,8 +72,16 @@ python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,
 ```bash
 python -m pip install -r requirements-base.txt
 python -m pip install -r requirements-gpu.txt
-python -m pip install 'transformers>=4.40,<6' 'tokenizers>=0.19,<1' 'peft>=0.12,<1' 'prophet>=1.1,<2' 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.10,<1'
+python -m pip install 'transformers>=4.43,<6' 'tokenizers>=0.19,<1' 'peft>=0.22,<1' 'packaging>=24,<27' 'prophet>=1.6,<2' 'fastapi>=0.115,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1' 'mlflow>=3.17,<4' 'skops>=0.14,<1'
 ```
+
+- Snapshots de resolução reproduzível para Python 3.12 (gerados com `uv pip compile --universal --python-version 3.12` e testados em ambiente Python 3.12): `requirements/base-py312.txt` (ambiente leve) e `requirements/full-py312.txt` (ambiente completo, requer macOS 14+ Apple Silicon `arm64`, Linux ou Windows) fixam um conjunto validado de versões transitivas:
+
+```bash
+python -m pip install -r requirements/full-py312.txt
+```
+
+> **Dependências opcionais:** `plotly` não faz parte de `requirements-base.txt` nem de `requirements.txt`. Em `2_1_python_data_science.ipynb`, o notebook usa Matplotlib estático localmente quando `plotly` não está instalado e Plotly interativo no Google Colab ou após `python -m pip install plotly`. Da mesma forma, `umap-learn` não é necessário (`3_6_reducao_dimensionalidade.ipynb` apresenta apenas visão conceitual de UMAP).
 
 Depois, abra os notebooks com:
 
@@ -138,13 +156,17 @@ Regras específicas:
   limpo antes de commitar.
 
 Antes de submeter mudanças, reexecute o notebook afetado de ponta a ponta
-para garantir que os outputs versionados refletem o código atual. Pode usar:
+para garantir que os outputs versionados refletem o código atual. Use sempre o
+modo `--strict`:
 
 ```bash
-python3 tools/run_notebooks.py --single notebooks/<modulo>/<arquivo>.ipynb
+python3 tools/run_notebooks.py --strict --single notebooks/<modulo>/<arquivo>.ipynb
 ```
 
-ou rodar pelo Jupyter normalmente.
+Se editar ou executar o notebook manualmente pelo Jupyter, limpe todos os
+`outputs` e o `execution_count` das células com tag `exercise` (sem `solution`)
+antes de commitar — ou finalize executando o comando com `--strict --single`
+acima, que limpa esses campos automaticamente ao gravar.
 
 ## Padrão de exercícios
 

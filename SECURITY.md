@@ -9,7 +9,8 @@ dependências vulneráveis.
 Não abra uma issue pública para vulnerabilidades sensíveis.
 
 Use o recurso "Report a vulnerability" do GitHub, quando disponível, ou entre
-em contato diretamente com o mantenedor do repositório.
+em contato diretamente com o mantenedor do repositório pelo e-mail
+`contact@guifav.dev`.
 
 Inclua no relato:
 

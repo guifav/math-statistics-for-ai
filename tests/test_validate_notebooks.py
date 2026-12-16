@@ -2339,18 +2339,18 @@ class ValidateReadmeTestCase(unittest.TestCase):
         self.assertTrue(any("declared Notebooks=99, actual=1" in e for e in self._run_readme(bad_nbs)))
 
         bad_cells = self.valid_readme.replace("2 (1 markdown, 1 código)", "10 (6 markdown, 4 código)")
-        self.assertEqual(self._run_readme(bad_cells), [])
-        with mock.patch("validate_notebooks.ENABLE_README_CELL_COUNTS", True):
-            self.assertTrue(any("declared Células=10" in e for e in self._run_readme(bad_cells)))
+        self.assertTrue(any("declared Células=10" in e for e in self._run_readme(bad_cells)))
+        with mock.patch("validate_notebooks.ENABLE_README_CELL_COUNTS", False):
+            self.assertEqual(self._run_readme(bad_cells), [])
 
         bad_mod = self.valid_readme.replace("| 1 | Base. |", "| 3 | Base. |")
         self.assertTrue(any("declares 3 notebooks, actual=1" in e for e in self._run_readme(bad_mod)))
 
     def test_catalog_row_cell_count_colab_url_and_missing_notebook_rejected(self) -> None:
         bad_row_cells = self.valid_readme.replace("| 2 | Descricao. |", "| 7 | Descricao. |")
-        self.assertEqual(self._run_readme(bad_row_cells), [])
-        with mock.patch("validate_notebooks.ENABLE_README_CELL_COUNTS", True):
-            self.assertTrue(any("declares 7 cells, actual=2" in e for e in self._run_readme(bad_row_cells)))
+        self.assertTrue(any("declares 7 cells, actual=2" in e for e in self._run_readme(bad_row_cells)))
+        with mock.patch("validate_notebooks.ENABLE_README_CELL_COUNTS", False):
+            self.assertEqual(self._run_readme(bad_row_cells), [])
 
         bad_colab = self.valid_readme.replace(vn.COLAB_REPO_URL_PREFIX + self.nb_rel, "https://colab.research.google.com/wrong")
         self.assertTrue(any("unexpected Colab URL" in e for e in self._run_readme(bad_colab)))

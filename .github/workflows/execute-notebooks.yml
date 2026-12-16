@@ -59,7 +59,7 @@ jobs:
           fi
 
           CHANGED_FILE="${RUNNER_TEMP}/changed_files.nul"
-          git diff -z --name-only --diff-filter=ACMRD "origin/${BASE_REF}...HEAD" > "${CHANGED_FILE}"
+          git diff -z --no-renames --name-only --diff-filter=ACMDTR "origin/${BASE_REF}...HEAD" > "${CHANGED_FILE}"
 
           RUN_EXECUTE="false"
           while IFS= read -r -d '' changed; do
@@ -127,8 +127,10 @@ jobs:
           NEEDS_PROPHET="false"
           NEEDS_MLOPS="false"
           INSTALL_FULL_REQS="false"
+          VALIDATE_FULL_REQS="false"
           VALIDATE_GPU_REQS="false"
           VALIDATE_BASE_LOCK="false"
+          VALIDATE_FULL_LOCK="false"
           TARGET_MODE=""
           TARGET_MODULE=""
 
@@ -142,8 +144,8 @@ jobs:
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
             CHANGED_NBS="${RUNNER_TEMP}/changed_notebooks.nul"
             CHANGED_REQS="${RUNNER_TEMP}/changed_requirements.nul"
-            git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb' > "${CHANGED_NBS}"
-            git diff -z --name-only --diff-filter=ACMRD "origin/${BASE_REF}...HEAD" -- 'requirements*.txt' 'requirements/*.txt' > "${CHANGED_REQS}"
+            git diff -z --no-renames --name-only --diff-filter=ACMRT "origin/${BASE_REF}...HEAD" -- 'notebooks/**/*.ipynb' > "${CHANGED_NBS}"
+            git diff -z --no-renames --name-only --diff-filter=ACMDTR "origin/${BASE_REF}...HEAD" -- 'requirements*.txt' 'requirements/*.txt' > "${CHANGED_REQS}"
 
             while IFS= read -r -d '' nb; do
               if [[ -n "${nb}" ]]; then
@@ -152,10 +154,25 @@ jobs:
             done < "${CHANGED_NBS}"
 
             if [[ -s "${CHANGED_REQS}" ]]; then
+              VALIDATE_FULL_REQS="true"
               while IFS= read -r -d '' req_file; do
                 case "${req_file}" in
-                  requirements.txt|requirements/full-py312.txt)
+                  requirements.txt)
                     INSTALL_FULL_REQS="true"
+                    VALIDATE_GPU_REQS="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05B-nlp/5B_5_large_language_models.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05C-generative-ai/5C_4_finetuning_generativo.ipynb"
+                    add_target "notebooks/05-dominios-aplicados/05D-series-temporais/5D_2_arima_prophet.ipynb"
+                    add_target "notebooks/06-mlops/6_1_deploy_modelos.ipynb"
+                    add_target "notebooks/06-mlops/6_2_mlflow_tracking.ipynb"
+                    ;;
+                  requirements/full-py312.txt)
+                    INSTALL_FULL_REQS="true"
+                    VALIDATE_FULL_LOCK="true"
                     VALIDATE_GPU_REQS="true"
                     add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
                     add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
@@ -173,10 +190,13 @@ jobs:
                     add_target "notebooks/04-deep-learning/4_5_aceleracao_hardware.ipynb"
                     add_target "notebooks/05-dominios-aplicados/05A-computer-vision/5A_2_classificacao_imagens.ipynb"
                     ;;
-                  requirements-base.txt|requirements/base-py312.txt)
-                    if [[ "${req_file}" == "requirements/base-py312.txt" ]]; then
-                      VALIDATE_BASE_LOCK="true"
-                    fi
+                  requirements-base.txt)
+                    VALIDATE_GPU_REQS="true"
+                    add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
+                    add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
+                    ;;
+                  requirements/base-py312.txt)
+                    VALIDATE_BASE_LOCK="true"
                     add_target "notebooks/00-matematica/0_5_calculo_integrais_series.ipynb"
                     add_target "notebooks/03-machine-learning/3_6_reducao_dimensionalidade.ipynb"
                     ;;
@@ -223,6 +243,8 @@ jobs:
             TARGET_MODULE="${INPUT_MODULE:-00-matematica}"
             if [[ "${TARGET_MODULE}" == "all" ]]; then
               INSTALL_FULL_REQS="true"
+              VALIDATE_FULL_REQS="true"
+              VALIDATE_GPU_REQS="true"
               NEEDS_TORCH="true"
               NEEDS_HF="true"
               NEEDS_PROPHET="true"
@@ -252,8 +274,10 @@ jobs:
             echo "mode=${TARGET_MODE}"
             echo "module=${TARGET_MODULE}"
             echo "install_full_reqs=${INSTALL_FULL_REQS}"
+            echo "validate_full_reqs=${VALIDATE_FULL_REQS}"
             echo "validate_gpu_reqs=${VALIDATE_GPU_REQS}"
             echo "validate_base_lock=${VALIDATE_BASE_LOCK}"
+            echo "validate_full_lock=${VALIDATE_FULL_LOCK}"
             echo "needs_torch=${NEEDS_TORCH}"
             echo "needs_hf=${NEEDS_HF}"
             echo "needs_prophet=${NEEDS_PROPHET}"
@@ -261,8 +285,10 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
           echo "Target mode: ${TARGET_MODE}"
           echo "Install full requirements.txt (CPU PyTorch): ${INSTALL_FULL_REQS}"
-          echo "Validate requirements-gpu.txt (dry-run cu124): ${VALIDATE_GPU_REQS}"
-          echo "Validate requirements/base-py312.txt (dry-run): ${VALIDATE_BASE_LOCK}"
+          echo "Validate requirements.txt (dry-run report): ${VALIDATE_FULL_REQS}"
+          echo "Validate requirements-gpu.txt (dry-run cu124 report): ${VALIDATE_GPU_REQS}"
+          echo "Validate requirements/base-py312.txt (dry-run report): ${VALIDATE_BASE_LOCK}"
+          echo "Validate requirements/full-py312.txt (dry-run report): ${VALIDATE_FULL_LOCK}"
           echo "Needs PyTorch (CPU-only): ${NEEDS_TORCH}"
           echo "Needs HuggingFace/PEFT stack: ${NEEDS_HF}"
           echo "Needs Prophet: ${NEEDS_PROPHET}"
@@ -284,40 +310,42 @@ jobs:
           import re
 
           runner_temp = Path(os.environ["RUNNER_TEMP"])
-          lines = Path("requirements.txt").read_text(encoding="utf-8").splitlines()
+          req_path = Path("requirements.txt")
+          lines = req_path.read_text(encoding="utf-8").splitlines()
 
           torch_pkgs = {"torch", "torchvision"}
           hf_pkgs = {"transformers", "tokenizers", "peft", "packaging"}
           prophet_pkgs = {"prophet"}
           mlops_pkgs = {"fastapi", "pydantic", "httpx", "mlflow", "skops"}
 
-          torch_specs, hf_specs, prophet_specs, mlops_specs, other_specs = [], [], [], [], []
+          torch_specs, hf_specs, prophet_specs, mlops_specs = [], [], [], []
           for raw in lines:
               spec = raw.split("#", 1)[0].strip()
-              if not spec or spec.startswith("-r ") or spec.startswith("--"):
+              if not spec or spec.startswith("--"):
+                  continue
+              if spec.startswith("-r ") or spec.startswith("-r\t"):
+                  included = spec[2:].strip()
+                  if not (req_path.parent / included).is_file():
+                      raise SystemExit(f"Arquivo referenciado por -r nao encontrado em requirements.txt: {included}")
                   continue
               m = re.match(r"^([A-Za-z0-9_.-]+)", spec)
               if not m:
-                  other_specs.append(spec)
                   continue
               pkg = m.group(1).lower().replace("_", "-")
               if pkg in torch_pkgs:
                   torch_specs.append(spec)
-              else:
-                  other_specs.append(spec)
-                  if pkg in hf_pkgs:
-                      hf_specs.append(spec)
-                  elif pkg in prophet_pkgs:
-                      prophet_specs.append(spec)
-                  elif pkg in mlops_pkgs:
-                      mlops_specs.append(spec)
+              elif pkg in hf_pkgs:
+                  hf_specs.append(spec)
+              elif pkg in prophet_pkgs:
+                  prophet_specs.append(spec)
+              elif pkg in mlops_pkgs:
+                  mlops_specs.append(spec)
 
           for name, items in [
               ("reqs-torch.txt", torch_specs),
               ("reqs-hf.txt", hf_specs),
               ("reqs-prophet.txt", prophet_specs),
               ("reqs-mlops.txt", mlops_specs),
-              ("reqs-full-nontorch.txt", other_specs),
           ]:
               if not items:
                   raise SystemExit(f"Grupo vazio ao extrair specs de requirements.txt: {name}")
@@ -329,13 +357,93 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-base.txt
 
-      - name: Validate requirements-gpu.txt resolution (dry-run cu124)
-        if: steps.targets.outputs.validate_gpu_reqs == 'true'
-        run: python -m pip install --dry-run -r requirements-gpu.txt
+      - name: Validate requirements.txt resolution (dry-run report)
+        if: steps.targets.outputs.validate_full_reqs == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/reqs-full-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements.txt
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
 
-      - name: Validate requirements/base-py312.txt resolution (dry-run)
+          report = json.loads(Path(os.environ["RUNNER_TEMP"], "reqs-full-report.json").read_text(encoding="utf-8"))
+          installed = {item["metadata"]["name"].lower().replace("_", "-"): item["metadata"]["version"] for item in report.get("install", [])}
+          for expected in ("numpy", "torch", "torchvision", "transformers", "prophet", "fastapi", "mlflow", "skops"):
+              if expected not in installed:
+                  raise SystemExit(f"Pacote esperado ausente no relatorio de requirements.txt: {expected}")
+          print(f"requirements.txt resolvido com sucesso ({len(installed)} pacotes).")
+          PY
+
+      - name: Validate requirements-gpu.txt resolution (dry-run cu124 report)
+        if: steps.targets.outputs.validate_gpu_reqs == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/gpu-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements-gpu.txt
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["RUNNER_TEMP"], "gpu-report.json").read_text(encoding="utf-8"))
+          by_name = {
+              item["metadata"]["name"].lower().replace("_", "-"): item
+              for item in report.get("install", [])
+          }
+          for pkg in ("torch", "torchvision"):
+              if pkg not in by_name:
+                  raise SystemExit(f"Pacote {pkg} ausente no relatorio de requirements-gpu.txt")
+              item = by_name[pkg]
+              version = item["metadata"]["version"]
+              url = item.get("download_info", {}).get("url", "")
+              if "+cu124" not in version:
+                  raise SystemExit(f"{pkg} nao resolveu para wheel +cu124 (version={version}, url={url})")
+              if "cu124" not in url:
+                  raise SystemExit(f"{pkg} nao foi resolvido a partir do indice cu124 (version={version}, url={url})")
+              print(f"GPU dry-run OK: {pkg}=={version} ({url})")
+          PY
+
+      - name: Validate requirements/base-py312.txt resolution (dry-run report)
         if: steps.targets.outputs.validate_base_lock == 'true' && matrix.python-version == '3.12'
-        run: python -m pip install --dry-run -r requirements/base-py312.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/base-py312-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements/base-py312.txt
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["RUNNER_TEMP"], "base-py312-report.json").read_text(encoding="utf-8"))
+          items = report.get("install", [])
+          if not items:
+              raise SystemExit("Relatorio vazio ao validar requirements/base-py312.txt")
+          print(f"requirements/base-py312.txt resolvido com sucesso ({len(items)} pacotes).")
+          PY
+
+      - name: Validate requirements/full-py312.txt resolution (dry-run report)
+        if: steps.targets.outputs.validate_full_lock == 'true' && matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${RUNNER_TEMP}/full-py312-report.json"
+          python -m pip install --dry-run --ignore-installed --report "${REPORT}" -r requirements/full-py312.txt
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(Path(os.environ["RUNNER_TEMP"], "full-py312-report.json").read_text(encoding="utf-8"))
+          items = report.get("install", [])
+          if not items:
+              raise SystemExit("Relatorio vazio ao validar requirements/full-py312.txt")
+          print(f"requirements/full-py312.txt resolvido com sucesso ({len(items)} pacotes).")
+          PY
 
       - name: Install PyTorch CPU-only from requirements.txt (when required)
         if: steps.targets.outputs.needs_torch == 'true' || steps.targets.outputs.install_full_reqs == 'true'
@@ -343,9 +451,18 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu \
             -r "${RUNNER_TEMP}/reqs-torch.txt"
 
-      - name: Install full non-torch requirements from requirements.txt (when required)
+      - name: Install full requirements.txt with CPU PyTorch constraints (when required)
         if: steps.targets.outputs.install_full_reqs == 'true'
-        run: python -m pip install -r "${RUNNER_TEMP}/reqs-full-nontorch.txt"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY' > "${RUNNER_TEMP}/torch-cpu-constraints.txt"
+          import importlib.metadata as im
+
+          for pkg in ("torch", "torchvision"):
+              print(f"{pkg}=={im.version(pkg)}")
+          PY
+          python -m pip install -c "${RUNNER_TEMP}/torch-cpu-constraints.txt" -r requirements.txt
 
       - name: Install HuggingFace / PEFT stack from requirements.txt (when required)
         if: steps.targets.outputs.install_full_reqs != 'true' && steps.targets.outputs.needs_hf == 'true'
@@ -436,16 +553,11 @@ jobs:
             echo "Erro: etapa de deteccao de mudancas falhou ou foi cancelada (${CHANGES_RESULT})."
             exit 1
           fi
-          if [[ "${RUN_EXECUTE}" == "true" ]]; then
-            if [[ "${EXECUTE_RESULT}" != "success" ]]; then
-              echo "Erro: execucao de notebooks obrigatoria falhou ou foi cancelada (${EXECUTE_RESULT})."
-              exit 1
-            fi
+          if [[ "${RUN_EXECUTE}" == "true" && "${EXECUTE_RESULT}" == "success" ]]; then
             echo "Execucao de notebooks aprovada."
+          elif [[ "${RUN_EXECUTE}" == "false" && "${EXECUTE_RESULT}" == "skipped" ]]; then
+            echo "Execucao de notebooks dispensada (PR fora de escopo)."
           else
-            if [[ "${EXECUTE_RESULT}" != "skipped" ]]; then
-              echo "Erro: estado inesperado do job execute (${EXECUTE_RESULT}) para PR fora de escopo."
-              exit 1
-            fi
-            echo "Execucao de notebooks dispensada (PR sem alteracoes em notebooks, dependencias, tools/run_notebooks.py, tests ou workflow)."
+            echo "Erro: combinacao invalida ou reprovada (changes=${CHANGES_RESULT}, run_execute=${RUN_EXECUTE}, execute=${EXECUTE_RESULT})."
+            exit 1
           fi

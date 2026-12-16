@@ -223,22 +223,24 @@ class ValidateNotebooksTestCase(unittest.TestCase):
         target_nb = sub_dir / "0_2_alvo.ipynb"
         target_nb.write_text(json.dumps(_base_notebook()), encoding="utf-8")
 
-        # Broken relative link with subdirectory (even if basename exists elsewhere)
-        nb_broken_rel = _base_notebook(
-            cells=[
-                _header_cell(),
-                _md_cell("Veja [link](../ERRADO/0_2_alvo.ipynb) para detalhes.", cell_id="m1"),
-                _code_cell("x = 1", cell_id="c1", execution_count=1),
-            ]
-        )
-        errors = self._validate(
-            nb_broken_rel,
-            notebook_names={"sample.ipynb", "0_2_alvo.ipynb"},
-        )
-        self.assertTrue(
-            any("references missing notebook ../ERRADO/0_2_alvo.ipynb" in e for e in errors),
-            errors,
-        )
+        # Broken relative link with subdirectory + intermediate dot in filename
+        for bad_rel in ("../ERRADO/0_2_alvo.ipynb", "../ERRADO/a.v2.ipynb"):
+            with self.subTest(bad_rel=bad_rel):
+                nb_broken_rel = _base_notebook(
+                    cells=[
+                        _header_cell(),
+                        _md_cell(f"Veja [link]({bad_rel}) para detalhes.", cell_id="m1"),
+                        _code_cell("x = 1", cell_id="c1", execution_count=1),
+                    ]
+                )
+                errors = self._validate(
+                    nb_broken_rel,
+                    notebook_names={"sample.ipynb", "0_2_alvo.ipynb"},
+                )
+                self.assertTrue(
+                    any(f"references missing notebook {bad_rel}" in e for e in errors),
+                    errors,
+                )
 
         # Valid relative link with subdirectory + external URL with .ipynb
         nb_valid_rel = _base_notebook(
@@ -282,6 +284,8 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             "%matplotlib inline\nfiles = !ls\nprint(files)",
             "%matplotlib inline\nfiles = %pwd\nprint(files)",
             "%matplotlib inline\na, b = !echo hi\nprint(a, b)",
+            "%matplotlib inline\nfiles = !ls \\\n  | head\nprint(files)",
+            "!echo a \\\n  && echo b\nx = 1",
             '%matplotlib inline\nlog("a=%s", 1)',
         ):
             with self.subTest(ok_src=ok_src):
@@ -755,6 +759,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 _header_cell(),
                 _code_cell("valor = 1  # Comentario separado\nprint(valor)", cell_id="c1", execution_count=1),
                 _code_cell('url = "https://example.com/docs#Overview"\n# Veja https://example.com/docs#Overview\nprint(url)', cell_id="c2", execution_count=2),
+                _code_cell("# Código em C# e F# com item #1\nx = 1", cell_id="c3", execution_count=3),
             ]
         )
         self.assertEqual(self._validate(nb_ok), [])
@@ -1551,7 +1556,7 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 errors_type = self._validate(nb_bad_type)
                 self.assertTrue(any("invalid cell_type" in e for e in errors_type), errors_type)
 
-        for bad_tag in ("skip-execution", "", "   ", 123):
+        for bad_tag in ("skip-execution", vn.DISABLED_SKIP_TAG, "", "   ", 123):
             for cell in (
                 _code_cell("x = 1", cell_id="c1", execution_count=1, tags=[bad_tag]),  # type: ignore[list-item]
                 _md_cell("Texto", cell_id="m1", tags=[bad_tag]),  # type: ignore[list-item]
@@ -1566,19 +1571,20 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                     )
                     errors_tag = self._validate(nb_tag)
                     expected_msg = (
-                        "forbidden tag 'skip-execution'"
-                        if bad_tag == "skip-execution"
+                        f"forbidden tag {bad_tag!r}"
+                        if bad_tag in ("skip-execution", vn.DISABLED_SKIP_TAG)
                         else "invalid empty or non-string tag"
                     )
                     self.assertTrue(any(expected_msg in e for e in errors_tag), errors_tag)
 
-        nb_nonlist_tags = _base_notebook(
-            cells=[
-                _header_cell(),
-                {"cell_type": "code", "id": "c1", "metadata": {"tags": "exercise"}, "execution_count": 1, "outputs": [], "source": "x = 1"},
-            ]
-        )
-        self.assertTrue(any("metadata.tags must be a list" in e for e in self._validate(nb_nonlist_tags)))
+        for bad_tags_val in ("exercise", None):
+            nb_nonlist_tags = _base_notebook(
+                cells=[
+                    _header_cell(),
+                    {"cell_type": "code", "id": "c1", "metadata": {"tags": bad_tags_val}, "execution_count": 1, "outputs": [], "source": "x = 1"},
+                ]
+            )
+            self.assertTrue(any("metadata.tags must be a list" in e for e in self._validate(nb_nonlist_tags)))
 
     def test_malformed_json_shapes_and_non_int_execution_count_handled_gracefully(self) -> None:
         for payload, expected in (
@@ -1621,6 +1627,29 @@ class ValidateNotebooksTestCase(unittest.TestCase):
             errors_cell = self._validate(nb_bad_cell)
             self.assertTrue(any("cell must be a JSON object" in e for e in errors_cell), errors_cell)
 
+        # Isolated Unicode surrogate in source must return clean structural error (not UnicodeEncodeError)
+        nb_surrogate = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell('x = "\ud800"\nprint(x)', cell_id="c1", execution_count=1),
+            ]
+        )
+        surrogate_json = json.dumps(nb_surrogate, ensure_ascii=True)
+        errors_surr = self._validate(surrogate_json)
+        self.assertTrue(any("invalid Unicode surrogate character" in e for e in errors_surr), errors_surr)
+
+        # String nbformat_minor ("5") must flag invalid version AND still catch duplicate cell ids
+        nb_str_minor = _base_notebook(
+            cells=[
+                _header_cell(cell_id="dup"),
+                _code_cell("x = 1", cell_id="dup", execution_count=1),
+            ],
+            nbformat_minor="5",  # type: ignore[arg-type]
+        )
+        errors_minor = self._validate(nb_str_minor)
+        self.assertTrue(any("invalid nbformat version" in e for e in errors_minor), errors_minor)
+        self.assertTrue(any("duplicate cell id 'dup'" in e for e in errors_minor), errors_minor)
+
     def test_sensitive_paths_in_outputs_metadata_and_user_home_rejected(self) -> None:
         # Leak in stream output (/tmp/) including split fragments across list items
         for text_payload in (["/tmp/leak/file.csv\n"], ["/tm", "p/file.csv\n"]):
@@ -1657,20 +1686,40 @@ class ValidateNotebooksTestCase(unittest.TestCase):
                 )
                 self.assertTrue(any("non-portable user home path" in e for e in self._validate(nb_svg)))
 
-        # Leak in cell metadata and notebook metadata (/Users/, /home/)
+        # Leak in cell metadata (both values and dict keys) and notebook metadata (/Users/, /home/, Unicode)
         nb_user_meta = _base_notebook(
             cells=[
                 _header_cell(),
                 {
                     **_code_cell("print('ok')", cell_id="c1", execution_count=1),
-                    "metadata": {"custom_path": "/Users/alice/dev/secret.csv"},
+                    "metadata": {
+                        "custom_path": "/Users/alice/dev/secret.csv",
+                        "/home/joão/proj/key.csv": True,
+                    },
                 },
             ]
         )
         nb_user_meta["metadata"]["author_home"] = "/home/bob/work"
         errors_meta = self._validate(nb_user_meta)
         self.assertTrue(any("cell 2 metadata" in e and "/Users/alice/" in e for e in errors_meta), errors_meta)
+        self.assertTrue(any("cell 2 metadata" in e and "/home/joão/" in e for e in errors_meta), errors_meta)
         self.assertTrue(any("notebook metadata" in e and "/home/bob/" in e for e in errors_meta), errors_meta)
+
+        # Unicode /home/ path in stream stdout output
+        nb_unicode_out = _base_notebook(
+            cells=[
+                _header_cell(),
+                _code_cell(
+                    "print('ok')",
+                    cell_id="c1",
+                    execution_count=1,
+                    outputs=[{"output_type": "stream", "name": "stdout", "text": ["/home/joão/proj/file.csv\n"]}],
+                ),
+            ]
+        )
+        self.assertTrue(
+            any("/home/joão/" in e for e in self._validate(nb_unicode_out)),
+        )
 
         # Leak of /Users/ in code/markdown source
         nb_user_src = _base_notebook(
@@ -2158,11 +2207,20 @@ class ValidateReadmeTestCase(unittest.TestCase):
     def test_valid_readme_passes(self) -> None:
         self.assertEqual(self._run_readme(self.valid_readme), [])
 
+        # Valid catalog row with optional title in quotes/parens must pass without false positives
+        with_titles = self.valid_readme.replace(
+            f"]({self.nb_rel})", f']({self.nb_rel} "Aula 01")'
+        ).replace(
+            "](CONTRIBUTING.md)", "](CONTRIBUTING.md (Guia))"
+        )
+        self.assertEqual(self._run_readme(with_titles), [])
+
     def test_broken_local_link_rejected(self) -> None:
         for link_md in (
             "\nVeja [falta](docs/MISSING.md).\n",
             '\nVeja [doc](docs/MISSING_TITLE.md "Referência").\n',
             "\nVeja [doc2](docs/MISSING_SINGLE.md 'Ref').\n",
+            "\nVeja [doc3](docs/MISSING_PARENS.md (Título)).\n",
         ):
             with self.subTest(link_md=link_md):
                 errors = self._run_readme(self.valid_readme + link_md)

@@ -20,13 +20,15 @@ TEMP_SESSION_PATH = "/sessions" "/"
 LEGACY_WORKDIR = "notebooks-math" "&statistics"
 URL_SPAN_RE = re.compile(r"https?://[^\s)\]'\"<>`]+")
 NOTEBOOK_REF_RE = re.compile(
-    r"(?<![A-Za-z0-9_.:-])((?:/|\.\.?/)*(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_][A-Za-z0-9_-]*\.ipynb)"
+    r"(?<![A-Za-z0-9_.:-])((?:/|\.\.?/)*(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.ipynb)"
 )
 ABS_USER_HOME_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_.:/\-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|(?=['\"`\s\)\],;]|$))"
+    r"(?<![\w.:/\-])/(?:Users|home)/[\w.-]+(?:/|(?=['\"`\s\)\],;]|$))"
 )
+SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 VALID_CELL_TYPES = frozenset({"code", "markdown", "raw"})
-FORBIDDEN_CELL_TAGS = frozenset({"skip-execution"})
+DISABLED_SKIP_TAG = "__disabled_skip_tag__"
+FORBIDDEN_CELL_TAGS = frozenset({"skip-execution", DISABLED_SKIP_TAG})
 BINARY_DATA_KEYS = frozenset(
     {"image/png", "image/jpeg", "application/pdf", "application/octet-stream"}
 )
@@ -142,7 +144,9 @@ GLUED_STMT_PRINT_RE = re.compile(r"[\)\}\]]print\(")
 GLUED_COMMENT_AFTER_WORD_RE = re.compile(r"[a-z]{3,}#\s*[A-Z]")
 TRAILING_LOWER_WORD_RE = re.compile(r"[a-z]{3,}$")
 COMMENT_STARTS_UPPER_RE = re.compile(r"^#\s*[A-Z]")
-INNER_COMMENT_GLUED_HASH_RE = re.compile(r"[A-Za-z0-9_]#")
+INNER_COMMENT_GLUED_HASH_RE = re.compile(
+    r"(?:[A-Za-zÀ-ÿ0-9_]{2,}|[a-z0-9_])#\s*[A-Za-zÀ-ÿ0-9_]"
+)
 
 # Rule 15: residual corruption from an automated legacy-placeholder
 # replacement that turned Portuguese `todo`/`todos`/`metodo` into
@@ -686,15 +690,26 @@ def _prepare_python_source(text: str) -> str | None:
     try:
         ast.parse(candidate)
         return candidate
-    except SyntaxError:
+    except (SyntaxError, UnicodeEncodeError, ValueError):
         pass
+
+    def _ends_with_odd_backslashes(s: str) -> bool:
+        raw = s.rstrip("\r\n")
+        return (len(raw) - len(raw.rstrip("\\"))) % 2 == 1
 
     out: list[str] = []
     in_triple: str | None = None
     in_single: str | None = None
     bracket_depth = 0
     prev_backslash = False
+    skip_magic_continuations = False
     for line in lines:
+        if skip_magic_continuations:
+            newline = "\n" if line.endswith("\n") else ""
+            out.append(newline)
+            skip_magic_continuations = _ends_with_odd_backslashes(line)
+            prev_backslash = False
+            continue
         stripped = line.lstrip()
         magic_assign = None
         if (
@@ -708,6 +723,7 @@ def _prepare_python_source(text: str) -> str | None:
                 indent = line[: len(line) - len(line.lstrip(" \t"))]
                 out.append(f"{indent}pass{newline}" if indent else newline)
                 prev_backslash = False
+                skip_magic_continuations = _ends_with_odd_backslashes(line)
                 continue
             m_assign = LINE_MAGIC_ASSIGN_RE.match(line)
             if m_assign:
@@ -715,13 +731,14 @@ def _prepare_python_source(text: str) -> str | None:
                 try:
                     ast.parse(f"{lhs} = None")
                     magic_assign = (indent, lhs)
-                except SyntaxError:
+                except (SyntaxError, UnicodeEncodeError, ValueError):
                     magic_assign = None
         if magic_assign is not None:
             newline = "\n" if line.endswith("\n") else ""
             indent, lhs = magic_assign
             out.append(f"{indent}{lhs} = None{newline}")
             prev_backslash = False
+            skip_magic_continuations = _ends_with_odd_backslashes(line)
         else:
             out.append(line)
             in_triple, in_single, bracket_depth, prev_backslash = _scan_line_syntax_state(
@@ -749,7 +766,7 @@ def _iter_python_comments(text: str) -> list[tuple[str, bool]]:
                 is_full_line = tok.line[: tok.start[1]].strip() == ""
                 comments.append((tok.string.strip(), is_full_line))
         return comments
-    except (tokenize.TokenError, IndentationError):
+    except (tokenize.TokenError, IndentationError, UnicodeEncodeError, ValueError):
         return [
             (line.strip(), True)
             for line in prepared.splitlines()
@@ -1473,6 +1490,8 @@ def _iter_inspectable_strings(obj: object) -> list[str]:
             stack.extend(reversed(cur))
         elif isinstance(cur, dict):
             for k, v in reversed(list(cur.items())):
+                if isinstance(k, str):
+                    out.append(k)
                 if k in BINARY_DATA_KEYS:
                     continue
                 stack.append(v)
@@ -1521,7 +1540,7 @@ def _find_glued_comment_after_word(text: str) -> str | None:
                 if INNER_COMMENT_GLUED_HASH_RE.search(inner_scrubbed):
                     return tok.line.strip()
         return None
-    except (tokenize.TokenError, IndentationError):
+    except (tokenize.TokenError, IndentationError, UnicodeEncodeError, ValueError):
         for code_line in prepared.splitlines():
             scrubbed = URL_SPAN_RE.sub(" ", code_line)
             if GLUED_COMMENT_AFTER_WORD_RE.search(scrubbed):
@@ -1584,11 +1603,25 @@ def validate_notebook(
 
     nbformat_major = nb.get("nbformat", 4)
     nbformat_minor = nb.get("nbformat_minor", 0)
+    if not _is_int(nbformat_major) or not _is_int(nbformat_minor):
+        errors.append(
+            f"{path}: invalid nbformat version ({nbformat_major!r}.{nbformat_minor!r}; expected integers)"
+        )
+
+    def _coerce_ver(v: object) -> int | None:
+        if _is_int(v):
+            return v  # type: ignore[return-value]
+        if isinstance(v, str) and v.strip().isdigit():
+            return int(v.strip())
+        return None
+
+    major_num = _coerce_ver(nbformat_major)
+    minor_num = _coerce_ver(nbformat_minor)
     requires_cell_ids = (
-        _is_int(nbformat_major)
-        and _is_int(nbformat_minor)
-        and nbformat_major >= 4
-        and nbformat_minor >= 5
+        major_num is not None
+        and minor_num is not None
+        and major_num >= 4
+        and minor_num >= 5
     )
 
     seen_cell_ids: set[str] = set()
@@ -1608,6 +1641,10 @@ def validate_notebook(
                 f"{path}: cell {cell_index}: invalid cell 'source' (must be a string or list of strings)"
             )
         text = source_text(cell)
+        if SURROGATE_RE.search(text):
+            errors.append(
+                f"{path}: cell {cell_index}: source contains invalid Unicode surrogate character"
+            )
         cell_type = cell.get("cell_type")
         if not isinstance(cell_type, str) or cell_type not in VALID_CELL_TYPES:
             errors.append(
@@ -1809,9 +1846,9 @@ def validate_notebook(
         cell_tags = _cell_tags(cell)
         if isinstance(cell_meta, dict) and "tags" in cell_meta:
             raw_tags = cell_meta.get("tags")
-            if raw_tags is not None and not isinstance(raw_tags, list):
+            if not isinstance(raw_tags, list):
                 errors.append(f"{path}: cell {cell_index}: metadata.tags must be a list")
-            elif isinstance(raw_tags, list):
+            else:
                 for raw_tag in raw_tags:
                     if not isinstance(raw_tag, str) or not raw_tag.strip():
                         errors.append(
@@ -1936,6 +1973,10 @@ def validate_notebook(
                 errors.append(
                     f"{path}: cell {cell_index}: Python syntax error at line "
                     f"{exc.lineno}: {exc.msg}"
+                )
+            except (UnicodeEncodeError, ValueError) as exc:
+                errors.append(
+                    f"{path}: cell {cell_index}: invalid Python source encoding: {exc}"
                 )
 
         if tree is not None and "exercise" not in cell_tags:
@@ -2185,7 +2226,7 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
 
 
 README_MD_LINK_RE = re.compile(
-    r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+    r"!?\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)\n]*\)))?\s*\)"
 )
 README_NOTEBOOK_TOTAL_RE = re.compile(r"\*\*Notebooks:\*\*\s*(\d+)")
 README_CELL_TOTAL_RE = re.compile(
@@ -2195,7 +2236,9 @@ README_MODULE_ROW_RE = re.compile(
     r"\|\s*\d+[A-Z]?\s*-[^|]+\|\s*`(notebooks/[^`]+)`\s*\|\s*(\d+)\s*\|"
 )
 README_CATALOG_ROW_RE = re.compile(
-    r"\|\s*\[`([^`]+)`\]\(([^)]+)\)\s*\|\s*\[!\[Open In Colab\]\([^)]+\)\]\(([^)]+)\)\s*\|\s*(\d+)\s*\|"
+    r"\|\s*\[`([^`]+)`\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)\n]*\)))?\s*\)\s*"
+    r"\|\s*\[!\[Open In Colab\]\([^)]+\)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)\n]*\)))?\s*\)\s*"
+    r"\|\s*(\d+)\s*\|"
 )
 
 
@@ -2209,7 +2252,7 @@ def validate_readme(notebooks: list[Path]) -> list[str]:
     errors: list[str] = []
 
     for match in README_MD_LINK_RE.finditer(text):
-        target = match.group(1)
+        target = match.group(1) or match.group(2)
         if target.startswith(("http://", "https://", "mailto:", "#")):
             continue
         target_rel = target.split("#", 1)[0]
@@ -2274,7 +2317,9 @@ def validate_readme(notebooks: list[Path]) -> list[str]:
     if catalog_rows or "## Catálogo dos Notebooks" in text:
         seen_rels: set[str] = set()
         expected_set = set(expected_rels)
-        for label, rel, colab_url, declared_cells_str in catalog_rows:
+        for label, nb_angle, nb_plain, colab_angle, colab_plain, declared_cells_str in catalog_rows:
+            rel = nb_angle or nb_plain
+            colab_url = colab_angle or colab_plain
             if rel in seen_rels:
                 errors.append(f"README.md: duplicate catalog row for {rel}")
                 continue

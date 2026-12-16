@@ -233,6 +233,35 @@ class RunNotebooksCLITestCase(unittest.TestCase):
         self.assertIn("collides", stderr_buf.getvalue())
         self.assertEqual(outside_nb.read_text(encoding="utf-8"), outside_content)
 
+    def test_report_collision_against_checkpoint_notebook_discovered_by_repo_scan(self) -> None:
+        fake_root = self.tmpdir / "repo_ckpt"
+        nb_dir = fake_root / "notebooks" / "00-matematica"
+        ckpt_dir = nb_dir / ".ipynb_checkpoints"
+        ckpt_dir.mkdir(parents=True)
+        selected = nb_dir / "0_1_sel.ipynb"
+        ckpt_nb = ckpt_dir / "0_1_sel-checkpoint.ipynb"
+        selected.write_text(json.dumps(_minimal_nb([_md("# S", "m1"), _code("x = 1", "c1")])), encoding="utf-8")
+        ckpt_content = json.dumps(_minimal_nb([_md("# Ckpt", "m1"), _code("w = 9", "c1")]))
+        ckpt_nb.write_text(ckpt_content, encoding="utf-8")
+
+        stderr_buf = io.StringIO()
+        argv = [
+            str(RUN_NOTEBOOKS_SCRIPT),
+            "--single",
+            str(selected),
+            "--no-write",
+            "--report",
+            str(ckpt_nb),
+        ]
+        with mock.patch.object(rn, "ROOT", fake_root), mock.patch.object(
+            rn, "NB_ROOT", fake_root / "notebooks"
+        ), mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr_buf):
+            rc = rn.main()
+
+        self.assertEqual(rc, 2)
+        self.assertIn("collides", stderr_buf.getvalue())
+        self.assertEqual(ckpt_nb.read_text(encoding="utf-8"), ckpt_content)
+
     def test_run_cli_passes_default_and_custom_timeout_to_subprocess(self) -> None:
         exec_case = RunNotebooksExecutionTestCase("test_valid_notebook_no_write_strict_exit_0_and_intact")
         with mock.patch("subprocess.run") as mock_run:
@@ -583,8 +612,6 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
         self.assertIn("ValueError", records[2]["first_error"] or "")
 
     def test_skip_execution_tag_rejected_and_exception_includes_n_cells(self) -> None:
-        self.assertNotEqual(rn._ScaffoldTolerantClient.skip_cells_with_tag, "skip-execution")
-
         nb_skip = self._write_nb(
             "skip_tag.ipynb",
             [
@@ -593,6 +620,11 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
                 _code("x = 1", "c2"),
             ],
         )
+        nb_obj_inst = rn.nbformat.read(nb_skip, as_version=4)
+        client_inst = rn._ScaffoldTolerantClient(nb_obj_inst, kernel_name="python3")
+        self.assertNotEqual(client_inst.skip_cells_with_tag, "skip-execution")
+        self.assertEqual(client_inst.skip_cells_with_tag, rn.DISABLED_SKIP_TAG)
+
         report = self.tmpdir / "report_skip.jsonl"
         proc = self._run_cli("--single", str(nb_skip), "--no-write", "--report", str(report))
         self.assertEqual(proc.returncode, 1, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
@@ -603,11 +635,35 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
         self.assertEqual(rec["first_error_cell"], 2)
         self.assertIn("skip-execution", rec["first_error"] or "")
 
-        # Also verify _ScaffoldTolerantClient itself rejects skip-execution directly
-        nb_obj = rn.nbformat.read(nb_skip, as_version=4)
-        client = rn._ScaffoldTolerantClient(nb_obj, kernel_name="python3")
-        with self.assertRaises(ValueError):
-            client.execute()
+        # Also verify _ScaffoldTolerantClient itself rejects skip-execution and DISABLED_SKIP_TAG directly
+        for forbidden_tag in ("skip-execution", rn.DISABLED_SKIP_TAG):
+            nb_obj = rn.nbformat.read(nb_skip, as_version=4)
+            nb_obj["cells"][1]["metadata"]["tags"] = [forbidden_tag]
+            client = rn._ScaffoldTolerantClient(nb_obj, kernel_name="python3")
+            with self.assertRaises(ValueError):
+                client.execute()
+            nb_forb_path = self._write_nb(
+                f"forb_{forbidden_tag}.ipynb",
+                [_md("# Forbidden", "m1"), _code("1 / 0", "c1", tags=[forbidden_tag]), _code("x = 1", "c2")],
+            )
+            rec_forb = rn.execute_one(nb_forb_path, timeout=30, allow_errors=False, write=False)
+            self.assertEqual(rec_forb["status"], "exception")
+            self.assertEqual(rec_forb["first_error_cell"], 2)
+            self.assertIn(forbidden_tag, rec_forb["first_error"] or "")
+
+        # Verify metadata.tags = None (tags: null) is rejected explicitly instead of TypeError in nbclient
+        nb_null_tags = _minimal_nb(
+            [
+                _md("# Null tags", "m1"),
+                {"cell_type": "code", "id": "c1", "metadata": {"tags": None}, "execution_count": 1, "outputs": [], "source": "1 / 0"},
+            ]
+        )
+        nb_null_path = self.tmpdir / "null_tags.ipynb"
+        nb_null_path.write_text(json.dumps(nb_null_tags, indent=2), encoding="utf-8")
+        rec_null = rn.execute_one(nb_null_path, timeout=30, allow_errors=False, write=False)
+        self.assertEqual(rec_null["status"], "exception")
+        self.assertEqual(rec_null["first_error_cell"], 2)
+        self.assertIn("metadata.tags must be a list", rec_null["first_error"] or "")
 
         # Verify generic exception during client.execute() preserves n_cells in JSONL record
         nb_clean = self._write_nb("clean_exc.ipynb", [_md("# Clean", "m1"), _code("x = 1", "c1"), _code("y = 2", "c2")])

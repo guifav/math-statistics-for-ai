@@ -48,14 +48,14 @@ except ModuleNotFoundError:  # pragma: no cover - allows CLI/discovery without n
     CellExecutionError = Exception  # type: ignore[assignment,misc]
 
 
-FORBIDDEN_CELL_TAGS = frozenset({"skip-execution"})
+DISABLED_SKIP_TAG = "__disabled_skip_tag__"
+FORBIDDEN_CELL_TAGS = frozenset({"skip-execution", DISABLED_SKIP_TAG})
 IGNORED_REPO_DIRS = frozenset(
     {
         ".git",
         ".venv",
         "venv",
         "__pycache__",
-        ".ipynb_checkpoints",
         ".mypy_cache",
         ".pytest_cache",
         "node_modules",
@@ -79,9 +79,9 @@ def _validate_cell_tags(cell, cell_index_1based: int) -> None:
         return
     if not isinstance(meta, dict):
         raise ValueError(f"cell {cell_index_1based}: cell metadata must be a mapping")
-    tags = meta.get("tags")
-    if tags is None:
+    if "tags" not in meta:
         return
+    tags = meta.get("tags")
     if not isinstance(tags, list):
         raise ValueError(f"cell {cell_index_1based}: metadata.tags must be a list")
     for tag in tags:
@@ -100,14 +100,15 @@ if NotebookClient is not None:
     class _ScaffoldTolerantClient(NotebookClient):
         """NotebookClient subclass that tracks cell execution and blocks skip-execution.
 
-        Disables nbclient's default `skip-execution` behavior via an unreachable
-        sentinel tag and explicitly rejects empty/invalid tags and `skip-execution`.
+        Disables nbclient's default `skip-execution` behavior via a forbidden
+        sentinel tag (`DISABLED_SKIP_TAG`) and explicitly rejects empty/invalid tags,
+        `skip-execution`, and `DISABLED_SKIP_TAG` itself.
         Under strict mode (`allow_errors=False`, `force_raise_errors=True`), errors
         in any cell (including `exercise`-only scaffolds and `raises-exception`)
         abort execution as `CellExecutionError`.
         """
 
-        skip_cells_with_tag = "__disabled_skip_tag__"
+        skip_cells_with_tag = DISABLED_SKIP_TAG
         last_cell_index: int | None = None
 
         async def async_execute_cell(

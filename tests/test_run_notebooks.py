@@ -60,6 +60,16 @@ def _code(source: str, cell_id: str, tags: list[str] | None = None) -> dict:
     }
 
 
+def _run_cli_subprocess(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(RUN_NOTEBOOKS_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        timeout=timeout,
+    )
+
+
 class RunNotebooksCLITestCase(unittest.TestCase):
     """Tests for CLI parsing, discovery, helpers, and report-collision safety.
 
@@ -73,13 +83,8 @@ class RunNotebooksCLITestCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmpdir.cleanup()
 
-    def _run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [sys.executable, str(RUN_NOTEBOOKS_SCRIPT), *args],
-            capture_output=True,
-            text=True,
-            cwd=str(REPO_ROOT),
-        )
+    def _run_cli(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+        return _run_cli_subprocess(*args, timeout=timeout)
 
     def _write_nb(self, name: str, cells: list[dict] | None = None) -> Path:
         path = self.tmpdir / name
@@ -171,6 +176,40 @@ class RunNotebooksCLITestCase(unittest.TestCase):
         self.assertFalse(rn._paths_collide(nb, other))
         self.assertFalse(rn._paths_collide(nb, self.tmpdir / "future_report.jsonl"))
 
+    def test_report_collision_against_non_selected_repo_notebook_with_no_write(self) -> None:
+        fake_nb_root = self.tmpdir / "notebooks" / "00-matematica"
+        fake_nb_root.mkdir(parents=True)
+        selected = fake_nb_root / "0_1_sel.ipynb"
+        other_repo_nb = fake_nb_root / "0_2_other.ipynb"
+        selected.write_text(json.dumps(_minimal_nb([_md("# S", "m1"), _code("x = 1", "c1")])), encoding="utf-8")
+        other_content = json.dumps(_minimal_nb([_md("# Other", "m1"), _code("y = 2", "c1")]))
+        other_repo_nb.write_text(other_content, encoding="utf-8")
+
+        stderr_buf = io.StringIO()
+        argv = [
+            str(RUN_NOTEBOOKS_SCRIPT),
+            "--files",
+            str(selected),
+            "--no-write",
+            "--report",
+            str(other_repo_nb),
+        ]
+        with mock.patch.object(rn, "NB_ROOT", self.tmpdir / "notebooks"), mock.patch.object(
+            sys, "argv", argv
+        ), contextlib.redirect_stderr(stderr_buf):
+            rc = rn.main()
+
+        self.assertEqual(rc, 2)
+        self.assertIn("collides", stderr_buf.getvalue())
+        self.assertEqual(other_repo_nb.read_text(encoding="utf-8"), other_content)
+
+    def test_execution_test_case_fails_hard_when_nbclient_missing(self) -> None:
+        # Astra A50: RunNotebooksExecutionTestCase must not be decorated with skipUnless
+        self.assertFalse(getattr(RunNotebooksExecutionTestCase, "__unittest_skip__", False))
+        with mock.patch(f"{__name__}.HAS_NBCLIENT", False):
+            with self.assertRaises(AssertionError):
+                RunNotebooksExecutionTestCase.setUpClass()
+
     def test_exercise_only_and_collect_cell_errors_helpers(self) -> None:
         scaffold_cell = SimpleNamespace(
             cell_type="code",
@@ -254,9 +293,16 @@ class RunNotebooksCLITestCase(unittest.TestCase):
                         rn.execute_one(nb, timeout=30, allow_errors=False, write=False)
 
 
-@unittest.skipUnless(HAS_NBCLIENT, "nbformat and nbclient are required for execution tests")
 class RunNotebooksExecutionTestCase(unittest.TestCase):
-    """Real nbclient execution tests (run in .venv and execute-notebooks CI)."""
+    """Real nbclient execution tests (run in .venv and CI)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        if not HAS_NBCLIENT:
+            raise AssertionError(
+                "nbformat and nbclient are required for execution tests (must not skip silently)"
+            )
 
     def setUp(self) -> None:
         self._tmpdir = tempfile.TemporaryDirectory()
@@ -265,13 +311,8 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmpdir.cleanup()
 
-    def _run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [sys.executable, str(RUN_NOTEBOOKS_SCRIPT), *args],
-            capture_output=True,
-            text=True,
-            cwd=str(REPO_ROOT),
-        )
+    def _run_cli(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+        return _run_cli_subprocess(*args, timeout=timeout)
 
     def _write_nb(self, name: str, cells: list[dict]) -> Path:
         path = self.tmpdir / name
@@ -403,9 +444,148 @@ class RunNotebooksExecutionTestCase(unittest.TestCase):
         # Exercise scaffold must have outputs and execution_count cleared on write
         self.assertEqual(written["cells"][1]["outputs"], [])
         self.assertIsNone(written["cells"][1]["execution_count"])
-        # Solution cell must retain output and execution_count
+        # Solution cell must retain exact stream output and execution_count
         self.assertEqual(written["cells"][2]["execution_count"], 2)
-        self.assertTrue(written["cells"][2]["outputs"])
+        sol_outputs = written["cells"][2]["outputs"]
+        self.assertEqual(len(sol_outputs), 1)
+        self.assertEqual(sol_outputs[0]["output_type"], "stream")
+        self.assertEqual(sol_outputs[0]["name"], "stdout")
+        self.assertIn("42", "".join(sol_outputs[0]["text"]))
+
+    def test_non_strict_mode_does_not_write_tracebacks_and_exits_1(self) -> None:
+        nb = self._write_nb(
+            "non_strict_err.ipynb",
+            [
+                _md("# Non-strict error test", "m1"),
+                _code("1 / 0", "c1"),
+                _code("after = 7 * 6\nprint(after)", "c2"),
+            ],
+        )
+        original = nb.read_bytes()
+        report = self.tmpdir / "report_non_strict.jsonl"
+
+        # Note: NO --strict and NO --no-write
+        proc = self._run_cli("--single", str(nb), "--report", str(report))
+        self.assertEqual(proc.returncode, 1, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        # Neon A11: error tracebacks must NOT be written back to the .ipynb
+        self.assertEqual(nb.read_bytes(), original)
+
+        rec = json.loads(report.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec["status"], "ok")
+        self.assertEqual(rec["n_cells"], 2)
+        self.assertEqual(rec["n_errors"], 1)
+        self.assertEqual(rec["first_error_cell"], 2)
+        self.assertIn("ZeroDivisionError", rec["first_error"] or "")
+
+        # Direct execute_one(..., allow_errors=True, write=True) also leaves file intact
+        rec_direct = rn.execute_one(nb, timeout=30, allow_errors=True, write=True)
+        self.assertEqual(rec_direct["n_errors"], 1)
+        self.assertEqual(nb.read_bytes(), original)
+
+    def test_timeout_produces_cell_timeout_error_with_n_cells_and_exit_1(self) -> None:
+        nb = self._write_nb(
+            "slow.ipynb",
+            [
+                _md("# Slow notebook", "m1"),
+                _code("import time\ntime.sleep(3)", "c1"),
+                _code("x = 1", "c2"),
+            ],
+        )
+        original = nb.read_bytes()
+        report = self.tmpdir / "report_timeout.jsonl"
+
+        proc = self._run_cli(
+            "--single",
+            str(nb),
+            "--strict",
+            "--timeout",
+            "1",
+            "--report",
+            str(report),
+        )
+        self.assertEqual(proc.returncode, 1, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(nb.read_bytes(), original)
+
+        rec = json.loads(report.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec["status"], "exception")
+        self.assertEqual(rec["n_cells"], 2)
+        self.assertEqual(rec["n_errors"], 1)
+        self.assertEqual(rec["first_error_cell"], 2)
+        self.assertIn("Timeout", rec["first_error"] or "")
+
+    def test_append_and_files_partial_failure(self) -> None:
+        nb_ok = self._write_nb("ok.ipynb", [_md("# OK", "m1"), _code("x = 1\nprint(x)", "c1")])
+        nb_fail = self._write_nb("fail.ipynb", [_md("# Fail", "m1"), _code("raise ValueError('boom')", "c1")])
+        report = self.tmpdir / "combined.jsonl"
+
+        proc1 = self._run_cli("--single", str(nb_ok), "--no-write", "--strict", "--report", str(report))
+        self.assertEqual(proc1.returncode, 0, msg=f"stdout={proc1.stdout}\nstderr={proc1.stderr}")
+
+        proc2 = self._run_cli(
+            "--files",
+            str(nb_ok),
+            str(nb_fail),
+            "--no-write",
+            "--strict",
+            "--append",
+            "--report",
+            str(report),
+        )
+        self.assertEqual(proc2.returncode, 1, msg=f"stdout={proc2.stdout}\nstderr={proc2.stderr}")
+
+        records = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(records), 3)
+        self.assertEqual(records[0]["status"], "ok")
+        self.assertEqual(records[1]["status"], "ok")
+        self.assertEqual(records[2]["status"], "cell_error")
+        self.assertIn("ValueError", records[2]["first_error"] or "")
+
+    def test_skip_execution_tag_rejected_and_exception_includes_n_cells(self) -> None:
+        self.assertNotEqual(rn._ScaffoldTolerantClient.skip_cells_with_tag, "skip-execution")
+
+        nb_skip = self._write_nb(
+            "skip_tag.ipynb",
+            [
+                _md("# Skip tag", "m1"),
+                _code("raise RuntimeError('should not be skipped')", "c1", tags=["skip-execution"]),
+                _code("x = 1", "c2"),
+            ],
+        )
+        report = self.tmpdir / "report_skip.jsonl"
+        proc = self._run_cli("--single", str(nb_skip), "--no-write", "--report", str(report))
+        self.assertEqual(proc.returncode, 1, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+
+        rec = json.loads(report.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec["status"], "exception")
+        self.assertEqual(rec["n_cells"], 2)
+        self.assertEqual(rec["first_error_cell"], 2)
+        self.assertIn("skip-execution", rec["first_error"] or "")
+
+        # Also verify _ScaffoldTolerantClient itself rejects skip-execution directly
+        nb_obj = rn.nbformat.read(nb_skip, as_version=4)
+        client = rn._ScaffoldTolerantClient(nb_obj, kernel_name="python3")
+        with self.assertRaises(ValueError):
+            client.execute()
+
+        # Verify generic exception during client.execute() preserves n_cells in JSONL record
+        nb_clean = self._write_nb("clean_exc.ipynb", [_md("# Clean", "m1"), _code("x = 1", "c1"), _code("y = 2", "c2")])
+        with mock.patch.object(rn._ScaffoldTolerantClient, "execute", side_effect=RuntimeError("kernel crashed")):
+            rec_exc = rn.execute_one(nb_clean, timeout=30, allow_errors=True, write=False)
+        self.assertEqual(rec_exc["status"], "exception")
+        self.assertEqual(rec_exc["n_cells"], 2)
+        self.assertIn("kernel crashed", rec_exc["first_error"] or "")
+
+        # Verify _collect_cell_errors detects unexecuted non-empty code cells when check_unexecuted=True
+        fake_unexec_nb = SimpleNamespace(
+            cells=[
+                SimpleNamespace(cell_type="code", source="x = 1", execution_count=None, metadata={}, outputs=[], get=lambda k, d=None: {}.get(k, d))
+            ]
+        )
+        n_cells, n_errs, _, first_err, first_cell = rn._collect_cell_errors(fake_unexec_nb, check_unexecuted=True)
+        self.assertEqual(n_cells, 1)
+        self.assertEqual(n_errs, 1)
+        self.assertEqual(first_cell, 1)
+        self.assertIn("UnexecutedCellError", first_err or "")
 
 
 if __name__ == "__main__":

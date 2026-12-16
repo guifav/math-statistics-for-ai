@@ -18,7 +18,23 @@ HEADER_MARKER = "<!-- notebook-header -->"
 LEGACY_PLACEHOLDER = "TO" "DO"
 TEMP_SESSION_PATH = "/sessions" "/"
 LEGACY_WORKDIR = "notebooks-math" "&statistics"
-NOTEBOOK_REF_RE = re.compile(r"(?<![\w./-])([A-Za-z0-9_][A-Za-z0-9_\-]*\.ipynb)")
+URL_SPAN_RE = re.compile(r"https?://[^\s)\]'\"<>`]+")
+NOTEBOOK_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:-])((?:/|\.\.?/)*(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_][A-Za-z0-9_-]*\.ipynb)"
+)
+ABS_USER_HOME_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:/\-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|(?=['\"`\s\)\],;]|$))"
+)
+VALID_CELL_TYPES = frozenset({"code", "markdown", "raw"})
+FORBIDDEN_CELL_TAGS = frozenset({"skip-execution"})
+BINARY_DATA_KEYS = frozenset(
+    {"image/png", "image/jpeg", "image/svg+xml", "application/pdf", "application/octet-stream"}
+)
+COLAB_REPO_URL_PREFIX = "https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/"
+# Adiada para Onda 3 apos merge de #85-#90 e recontagem final do README.md
+# (ex.: #89 alterou notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb
+# de 83 para 49 celulas, tornando desatualizados os totais de celulas e a contagem da linha de 5D_4 no README.md na main@6fa07db).
+ENABLE_README_CELL_COUNTS = False
 
 # Generic placeholder phrases that indicate unfilled scaffolding. Matched case-
 # insensitive. Heuristic only flags these when they appear in code cells or when
@@ -39,8 +55,8 @@ CODE_KEYWORDS_IN_COMMENT_RE = re.compile(
     r"\b(def|import|from|return|class|for|while|if|elif|else|print|lambda|with|try|except)\b\s*[\(:]?"
 )
 
-# nbformat 4.5+ requires every cell to carry an id matching ^[a-zA-Z0-9_-]+$.
-CELL_ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+# nbformat 4.5+ requires every cell to carry an id matching ^[a-zA-Z0-9_-]{1,64}$.
+CELL_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 # Markdown cells whose source looks like Python code (multiple top-level
 # Python statements + a print/import) usually indicate a cell that was meant
@@ -124,6 +140,8 @@ BULLET_GLUED_RE = re.compile(
 # neither ast.parse nor the markdown fence rules above catch it.
 GLUED_STMT_PRINT_RE = re.compile(r"[\)\}\]]print\(")
 GLUED_COMMENT_AFTER_WORD_RE = re.compile(r"[a-z]{3,}#\s*[A-Z]")
+TRAILING_LOWER_WORD_RE = re.compile(r"[a-z]{3,}$")
+COMMENT_STARTS_UPPER_RE = re.compile(r"^#\s*[A-Z]")
 
 # Rule 15: residual corruption from an automated legacy-placeholder
 # replacement that turned Portuguese `todo`/`todos`/`metodo` into
@@ -381,6 +399,17 @@ def _is_collapsed_code(text: str) -> bool:
     return "print(" in line or " = " in line or line.count("#") >= 2
 
 
+def _cell_tags(cell: dict) -> list[str]:
+    """Return string tags from a cell dictionary safely."""
+    meta = cell.get("metadata")
+    if not isinstance(meta, dict):
+        return []
+    tags = meta.get("tags")
+    if not isinstance(tags, list):
+        return []
+    return [t for t in tags if isinstance(t, str)]
+
+
 def _check_execution_hygiene(path: Path, cells: list) -> list[str]:
     """Rule 14: committed outputs must come from one clean top-to-bottom run.
 
@@ -388,16 +417,17 @@ def _check_execution_hygiene(path: Path, cells: list) -> list[str]:
     order; exercise-only scaffolds consume an execution slot but have their
     outputs/execution_count erased afterwards. So, walking code cells in
     order, each non-scaffold cell must carry exactly the next counter value.
-    Empty code cells are skipped by the executor and consume nothing.
+    Empty code cells without the 'solution' tag are skipped by the executor
+    and consume nothing.
     """
     errors: list[str] = []
     expected = 1
     for idx, cell in enumerate(cells, 1):
-        if cell.get("cell_type") != "code":
+        if not isinstance(cell, dict) or cell.get("cell_type") != "code":
             continue
-        if not source_text(cell).strip():
+        tags = _cell_tags(cell)
+        if not source_text(cell).strip() and "solution" not in tags:
             continue
-        tags = (cell.get("metadata") or {}).get("tags") or []
         scaffold = "exercise" in tags and "solution" not in tags
         ec = cell.get("execution_count")
         if scaffold:
@@ -414,6 +444,13 @@ def _check_execution_hygiene(path: Path, cells: list) -> list[str]:
             )
             expected += 1
             continue
+        if not _is_int(ec) or ec < 1:
+            errors.append(
+                f"{path}: cell {idx}: invalid execution_count {ec!r} "
+                f"(must be a positive integer)"
+            )
+            expected += 1
+            continue
         if ec != expected:
             errors.append(
                 f"{path}: cell {idx}: execution_count {ec} != expected {expected} "
@@ -427,11 +464,13 @@ def _check_execution_hygiene(path: Path, cells: list) -> list[str]:
 
 def _is_stub_solution(cell: dict, text: str) -> bool:
     """Heuristic: detect solution-tagged code cells that are empty/stubs."""
-    tags = (cell.get("metadata") or {}).get("tags") or []
+    tags = _cell_tags(cell)
     if "solution" not in tags:
         return False
     lines = _non_empty_lines(text)
-    if not lines or len(lines) > 3:
+    if not lines:
+        return True
+    if len(lines) > 3:
         return False
     for line in lines:
         stripped = line.strip()
@@ -493,18 +532,22 @@ def _check_exercise_solution_completeness(path: Path, cells: list) -> list[str]:
     n = len(cells)
     i = 0
     while i < n:
-        tags = (cells[i].get("metadata") or {}).get("tags") or []
+        cell = cells[i]
+        tags = _cell_tags(cell) if isinstance(cell, dict) else []
         if "exercise" not in tags:
             i += 1
             continue
         start = i
-        while i < n and "exercise" in ((cells[i].get("metadata") or {}).get("tags") or []):
+        while i < n and isinstance(cells[i], dict) and "exercise" in _cell_tags(cells[i]):
             i += 1
         end_exclusive = i
         has_solution = False
         for k in range(end_exclusive, min(end_exclusive + 3, n)):
-            k_tags = (cells[k].get("metadata") or {}).get("tags") or []
-            if "solution" in k_tags and "exercise" not in k_tags:
+            k_cell = cells[k]
+            if not isinstance(k_cell, dict):
+                continue
+            k_tags = _cell_tags(k_cell)
+            if "solution" in k_tags and "exercise" not in k_tags and k_cell.get("cell_type") == "code":
                 has_solution = True
                 break
         if not has_solution:
@@ -1380,7 +1423,75 @@ def _find_invalid_forward_methods(tree: ast.Module) -> list[str]:
     return issues
 
 
-def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
+def _iter_inspectable_strings(obj: object) -> list[str]:
+    """Collect text strings from nested JSON structures, skipping binary media payloads."""
+    out: list[str] = []
+    stack: list[object] = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            out.append(cur)
+        elif isinstance(cur, list):
+            stack.extend(reversed(cur))
+        elif isinstance(cur, dict):
+            for k, v in reversed(list(cur.items())):
+                if k in BINARY_DATA_KEYS:
+                    continue
+                stack.append(v)
+    return out
+
+
+def _check_sensitive_paths(path: Path, location: str, text: str) -> list[str]:
+    """Detect temporary session paths, legacy workdirs, /tmp/, and /Users/ or /home/ leaks."""
+    errors: list[str] = []
+    if TEMP_SESSION_PATH in text or LEGACY_WORKDIR in text:
+        errors.append(f"{path}: {location}: contains temporary generation path")
+    scrubbed = URL_SPAN_RE.sub(" ", text).replace("file://", " ")
+    tmp_match = ABS_TMP_PATH_RE.search(scrubbed)
+    if tmp_match:
+        errors.append(
+            f"{path}: {location}: contains non-portable temporary path "
+            f"({tmp_match.group(0)!r})"
+        )
+    home_match = ABS_USER_HOME_PATH_RE.search(scrubbed)
+    if home_match:
+        errors.append(
+            f"{path}: {location}: contains non-portable user home path "
+            f"({home_match.group(0)!r})"
+        )
+    return errors
+
+
+def _find_glued_comment_after_word(text: str) -> str | None:
+    """Rule 13: detect `# Comment` glued to an identifier without whitespace.
+
+    Inspects Python `COMMENT` tokens from the prepared source so `#` inside
+    string literals (e.g. URL fragments like `https://example.com/docs#Overview`)
+    never triggers false positives.
+    """
+    prepared = _prepare_python_source(text)
+    if prepared is None:
+        return None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(prepared).readline):
+            if tok.type == tokenize.COMMENT:
+                before = tok.line[: tok.start[1]]
+                if TRAILING_LOWER_WORD_RE.search(before) and COMMENT_STARTS_UPPER_RE.match(tok.string):
+                    return tok.line.strip()
+        return None
+    except (tokenize.TokenError, IndentationError):
+        for code_line in prepared.splitlines():
+            scrubbed = URL_SPAN_RE.sub(" ", code_line)
+            if GLUED_COMMENT_AFTER_WORD_RE.search(scrubbed):
+                return code_line.strip()
+        return None
+
+
+def validate_notebook(
+    path: Path,
+    notebook_names: set[str],
+    notebook_paths: set[Path] | None = None,
+) -> list[str]:
     errors: list[str] = []
 
     try:
@@ -1388,30 +1499,71 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
     except Exception as exc:  # pragma: no cover - error string is the behavior
         return [f"{path}: invalid JSON: {exc}"]
 
-    cells = nb.get("cells", [])
+    if not isinstance(nb, dict):
+        return [f"{path}: notebook root must be a JSON object"]
+
+    cells = nb.get("cells")
+    if not isinstance(cells, list):
+        return [f"{path}: notebook 'cells' must be a list"]
     if not cells:
         errors.append(f"{path}: notebook has no cells")
         return errors
 
-    metadata = nb.get("metadata", {})
+    raw_metadata = nb.get("metadata")
+    if raw_metadata is None:
+        metadata: dict = {}
+    elif isinstance(raw_metadata, dict):
+        metadata = raw_metadata
+    else:
+        errors.append(f"{path}: notebook 'metadata' must be an object")
+        metadata = {}
+
     if not metadata.get("kernelspec"):
         errors.append(f"{path}: missing kernelspec metadata")
 
+    for meta_str in _iter_inspectable_strings(metadata):
+        errors.extend(_check_sensitive_paths(path, "notebook metadata", meta_str))
+
     first_cell = cells[0]
-    first_text = source_text(first_cell)
-    if first_cell.get("cell_type") != "markdown" or HEADER_MARKER not in first_text:
+    if not isinstance(first_cell, dict):
         errors.append(f"{path}: first cell must be the standardized notebook header")
+    else:
+        first_text = source_text(first_cell)
+        if first_cell.get("cell_type") != "markdown" or HEADER_MARKER not in first_text:
+            errors.append(f"{path}: first cell must be the standardized notebook header")
+
+    if len(cells) < 2:
+        errors.append(f"{path}: notebook has only a header cell and no body")
+    if not any(isinstance(c, dict) and c.get("cell_type") == "code" for c in cells):
+        errors.append(f"{path}: notebook has no code cells")
 
     if not metadata.get("course_title") or not metadata.get("course_description"):
         errors.append(f"{path}: missing course title/description metadata")
 
+    nbformat_major = nb.get("nbformat", 4)
     nbformat_minor = nb.get("nbformat_minor", 0)
-    requires_cell_ids = nb.get("nbformat", 4) >= 4 and nbformat_minor >= 5
+    requires_cell_ids = (
+        _is_int(nbformat_major)
+        and _is_int(nbformat_minor)
+        and nbformat_major >= 4
+        and nbformat_minor >= 5
+    )
 
+    seen_cell_ids: set[str] = set()
     previous_markdown_norm: str | None = None
     for cell_index, cell in enumerate(cells, start=1):
+        if not isinstance(cell, dict):
+            errors.append(f"{path}: cell {cell_index}: cell must be a JSON object")
+            previous_markdown_norm = None
+            continue
+
         text = source_text(cell)
         cell_type = cell.get("cell_type")
+        if cell_type not in VALID_CELL_TYPES:
+            errors.append(
+                f"{path}: cell {cell_index}: invalid cell_type {cell_type!r} "
+                f"(expected one of {', '.join(sorted(VALID_CELL_TYPES))})"
+            )
 
         if LEGACY_PLACEHOLDER in text:
             errors.append(
@@ -1426,30 +1578,51 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 f"{path}: cell {cell_index}: residual 'TAREFA DO ALUNO' text "
                 f"corruption detected ({tarefa_leak.group(0)!r})"
             )
-        if TEMP_SESSION_PATH in text or LEGACY_WORKDIR in text:
-            errors.append(f"{path}: cell {cell_index}: contains temporary generation path")
-        # Rule 18: forbid non-portable absolute /tmp/ and /private/tmp/ paths.
-        tmp_match = ABS_TMP_PATH_RE.search(text)
-        if tmp_match:
-            errors.append(
-                f"{path}: cell {cell_index}: contains non-portable temporary path "
-                f"({tmp_match.group(0)!r})"
-            )
-        for match in NOTEBOOK_REF_RE.finditer(text):
-            notebook_name = match.group(1)
-            if notebook_name not in notebook_names:
+        errors.extend(_check_sensitive_paths(path, f"cell {cell_index}", text))
+        cell_meta = cell.get("metadata")
+        if cell_meta is not None and not isinstance(cell_meta, dict):
+            errors.append(f"{path}: cell {cell_index}: metadata must be an object")
+        else:
+            for meta_str in _iter_inspectable_strings(cell_meta):
+                errors.extend(_check_sensitive_paths(path, f"cell {cell_index} metadata", meta_str))
+
+        text_without_urls = URL_SPAN_RE.sub(" ", text)
+        for match in NOTEBOOK_REF_RE.finditer(text_without_urls):
+            ref = match.group(1)
+            if "/" in ref:
+                if notebook_paths is not None:
+                    if ref.startswith("notebooks/"):
+                        found_ref = (ROOT / ref).resolve() in notebook_paths
+                    else:
+                        found_ref = (path.parent / ref).resolve() in notebook_paths
+                else:
+                    if ref.startswith("notebooks/"):
+                        found_ref = (ROOT / ref).is_file()
+                    else:
+                        found_ref = (path.parent / ref).is_file()
+                if not found_ref:
+                    errors.append(
+                        f"{path}: cell {cell_index}: references missing notebook {ref}"
+                    )
+            elif ref not in notebook_names:
                 errors.append(
-                    f"{path}: cell {cell_index}: references missing notebook {notebook_name}"
+                    f"{path}: cell {cell_index}: references missing notebook {ref}"
                 )
 
-        # Rule 6: every cell must carry a valid id in nbformat 4.5+.
+        # Rule 6: every cell must carry a valid, unique id (1..64 chars) in nbformat 4.5+.
         if requires_cell_ids:
             cell_id = cell.get("id")
-            if cell_id is None or not cell_id or not CELL_ID_RE.match(cell_id):
+            if not isinstance(cell_id, str) or not cell_id or not CELL_ID_RE.match(cell_id):
                 errors.append(
                     f"{path}: cell {cell_index}: invalid cell id {cell_id!r} "
-                    f"(must match ^[a-zA-Z0-9_-]+$)"
+                    f"(must match ^[a-zA-Z0-9_-]{{1,64}}$)"
                 )
+            elif cell_id in seen_cell_ids:
+                errors.append(
+                    f"{path}: cell {cell_index}: duplicate cell id {cell_id!r}"
+                )
+            else:
+                seen_cell_ids.add(cell_id)
 
         # Rule 16: nbformat 4.5 forbids code-only keys on non-code cells.
         if cell_type != "code":
@@ -1477,10 +1650,8 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                     f"code without a fence (should be a code cell)"
                 )
 
-            # Strip fence blocks before checking heading/code rules — Python
-            # comments inside a ` ```python `` block start with `# ` and would
-            # otherwise be misread as markdown headings.
-            text_no_fences = FENCE_BLOCK_RE.sub("", text)
+            # Strip CommonMark fences (``` and ~~~) once before checking heading/bullet rules.
+            text_no_fences = _strip_markdown_fences(text)
 
             # Rule 17: markdown cell containing a raw Python exercise scaffold
             # outside CommonMark code fences and inline code spans.
@@ -1577,7 +1748,6 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             # Rule 11: bullet item glued to prior content OUTSIDE a fence
             # (`BPTT)- **5A_1**`, `dados?- [ ] checkbox`). Math like
             # `F(5) - F(2)` (with whitespace around the dash) is not flagged.
-            text_no_fences = FENCE_BLOCK_RE.sub("", text)
             if BULLET_GLUED_RE.search(text_no_fences):
                 match = BULLET_GLUED_RE.search(text_no_fences)
                 start = max(0, match.start() - 30)
@@ -1592,7 +1762,11 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
         # Rule 4: generic scaffolding placeholders.
         # Exercise-tagged cells are deliberately scaffolded for students
         # (e.g. `None  # sua resposta aqui`), so we skip them to avoid noise.
-        cell_tags = (cell.get("metadata") or {}).get("tags") or []
+        cell_tags = _cell_tags(cell)
+        for forbidden_tag in sorted(FORBIDDEN_CELL_TAGS & set(cell_tags)):
+            errors.append(
+                f"{path}: cell {cell_index}: forbidden tag {forbidden_tag!r} is not allowed"
+            )
         # Rule 19: enforce strict separation between 'exercise' and 'solution'
         # cells — never allow both tags on the same cell, and never allow
         # 'TAREFA DO ALUNO' in code cells that are not tagged 'exercise'.
@@ -1606,10 +1780,10 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                 f"{path}: cell {cell_index}: code cell with 'TAREFA DO ALUNO' must be "
                 f"tagged 'exercise' (and never 'solution')"
             )
-        # Rule 23: 'solution' tag must never be applied to markdown cells.
-        if cell_type == "markdown" and "solution" in cell_tags:
+        # Rule 23: 'solution' tag must never be applied to non-code cells (markdown or raw).
+        if cell_type != "code" and "solution" in cell_tags:
             errors.append(
-                f"{path}: cell {cell_index}: markdown cell must not carry 'solution' tag"
+                f"{path}: cell {cell_index}: {cell_type} cell must not carry 'solution' tag"
             )
         if "exercise" not in cell_tags and _has_generic_placeholder(cell_type or "", text):
             errors.append(
@@ -1624,10 +1798,19 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
         #     in a broken state;
         # (b) never commit any output for an `exercise`-only scaffold — those
         #     cells are stubs for the student to fill in.
-        outputs = cell.get("outputs") or []
+        raw_outputs = cell.get("outputs")
+        if raw_outputs is None:
+            outputs: list = []
+        elif isinstance(raw_outputs, list):
+            outputs = raw_outputs
+        else:
+            errors.append(f"{path}: cell {cell_index}: code cell 'outputs' must be a list")
+            outputs = []
+        for out_str in _iter_inspectable_strings(outputs):
+            errors.extend(_check_sensitive_paths(path, f"cell {cell_index} outputs", out_str))
         for output in outputs:
-            if (output or {}).get("output_type") == "error":
-                ename = (output or {}).get("ename", "error")
+            if isinstance(output, dict) and output.get("output_type") == "error":
+                ename = output.get("ename", "error")
                 errors.append(
                     f"{path}: cell {cell_index}: committed output contains error ({ename})"
                 )
@@ -1660,12 +1843,12 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
                     f"statement boundary (`{code_line.strip()[:60]}`)"
                 )
                 break
-            if GLUED_COMMENT_AFTER_WORD_RE.search(code_line):
-                errors.append(
-                    f"{path}: cell {cell_index}: code line has comment glued "
-                    f"after word (`{code_line.strip()[:60]}`)"
-                )
-                break
+        glued_comment = _find_glued_comment_after_word(text)
+        if glued_comment:
+            errors.append(
+                f"{path}: cell {cell_index}: code line has comment glued "
+                f"after word (`{glued_comment[:60]}`)"
+            )
 
         # Rule 3: solution cell that is a stub.
         if _is_stub_solution(cell, text):
@@ -1696,11 +1879,10 @@ def validate_notebook(path: Path, notebook_names: set[str]) -> list[str]:
             try:
                 tree = ast.parse(prepared)
             except SyntaxError as exc:
-                if should_parse_python(text):
-                    errors.append(
-                        f"{path}: cell {cell_index}: Python syntax error at line "
-                        f"{exc.lineno}: {exc.msg}"
-                    )
+                errors.append(
+                    f"{path}: cell {cell_index}: Python syntax error at line "
+                    f"{exc.lineno}: {exc.msg}"
+                )
 
         if tree is not None and "exercise" not in cell_tags:
             # Rule 20(b): code cell whose AST body is only literal-constant print() calls.
@@ -1939,12 +2121,132 @@ def validate_catalog(notebooks: list[Path]) -> list[str]:
     return errors
 
 
+README_MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
+README_NOTEBOOK_TOTAL_RE = re.compile(r"\*\*Notebooks:\*\*\s*(\d+)")
+README_CELL_TOTAL_RE = re.compile(
+    r"\*\*C[ée]lulas:\*\*\s*(\d+)\s*\((\d+)\s*markdown,\s*(\d+)\s*c[óo]digo\)"
+)
+README_MODULE_ROW_RE = re.compile(
+    r"\|\s*\d+[A-Z]?\s*-[^|]+\|\s*`(notebooks/[^`]+)`\s*\|\s*(\d+)\s*\|"
+)
+README_CATALOG_ROW_RE = re.compile(
+    r"\|\s*\[`([^`]+)`\]\(([^)]+)\)\s*\|\s*\[!\[Open In Colab\]\([^)]+\)\]\(([^)]+)\)\s*\|\s*(\d+)\s*\|"
+)
+
+
+def validate_readme(notebooks: list[Path]) -> list[str]:
+    """Validate local links, notebook/cell totals, module counts, and catalog rows in README.md."""
+    readme_path = ROOT / "README.md"
+    if not readme_path.is_file():
+        return ["README.md: file not found"]
+
+    text = readme_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    for match in README_MD_LINK_RE.finditer(text):
+        target = match.group(1)
+        if target.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        target_rel = target.split("#", 1)[0]
+        if not target_rel:
+            continue
+        resolved = (ROOT / target_rel).resolve()
+        try:
+            resolved.relative_to(ROOT.resolve())
+        except ValueError:
+            errors.append(f"README.md: local link {target!r} escapes repository root")
+            continue
+        if not resolved.exists():
+            errors.append(f"README.md: broken local link {target!r}")
+
+    cell_counts: dict[str, int] = {}
+    total_cells = 0
+    total_md = 0
+    total_code = 0
+    for nb_path in notebooks:
+        rel = nb_path.relative_to(ROOT).as_posix()
+        try:
+            nb = json.loads(nb_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(nb, dict) or not isinstance(nb.get("cells"), list):
+            continue
+        cells = nb["cells"]
+        cell_counts[rel] = len(cells)
+        total_cells += len(cells)
+        total_md += sum(1 for c in cells if isinstance(c, dict) and c.get("cell_type") == "markdown")
+        total_code += sum(1 for c in cells if isinstance(c, dict) and c.get("cell_type") == "code")
+
+    nb_total_match = README_NOTEBOOK_TOTAL_RE.search(text)
+    if nb_total_match:
+        declared_nbs = int(nb_total_match.group(1))
+        if declared_nbs != len(notebooks):
+            errors.append(
+                f"README.md: declared Notebooks={declared_nbs}, actual={len(notebooks)}"
+            )
+
+    if ENABLE_README_CELL_COUNTS:
+        cell_total_match = README_CELL_TOTAL_RE.search(text)
+        if cell_total_match:
+            dec_total, dec_md, dec_code = (int(g) for g in cell_total_match.groups())
+            if (dec_total, dec_md, dec_code) != (total_cells, total_md, total_code):
+                errors.append(
+                    f"README.md: declared Células={dec_total} ({dec_md} markdown, {dec_code} código), "
+                    f"actual={total_cells} ({total_md} markdown, {total_code} código)"
+                )
+
+    expected_rels = [nb_path.relative_to(ROOT).as_posix() for nb_path in notebooks]
+    for folder, declared_str in README_MODULE_ROW_RE.findall(text):
+        prefix = folder.rstrip("/") + "/"
+        actual_count = sum(1 for rel in expected_rels if rel.startswith(prefix))
+        declared_count = int(declared_str)
+        if declared_count != actual_count:
+            errors.append(
+                f"README.md: module {folder!r} declares {declared_count} notebooks, actual={actual_count}"
+            )
+
+    catalog_rows = README_CATALOG_ROW_RE.findall(text)
+    if catalog_rows or "## Catálogo dos Notebooks" in text:
+        seen_rels: set[str] = set()
+        expected_set = set(expected_rels)
+        for label, rel, colab_url, declared_cells_str in catalog_rows:
+            if rel in seen_rels:
+                errors.append(f"README.md: duplicate catalog row for {rel}")
+                continue
+            seen_rels.add(rel)
+            if label != Path(rel).name:
+                errors.append(
+                    f"README.md: catalog row label {label!r} does not match file name {Path(rel).name!r}"
+                )
+            if rel not in expected_set:
+                errors.append(f"README.md: catalog row references missing notebook {rel}")
+                continue
+            if ENABLE_README_CELL_COUNTS:
+                declared_cells = int(declared_cells_str)
+                actual_cells = cell_counts.get(rel)
+                if actual_cells is not None and declared_cells != actual_cells:
+                    errors.append(
+                        f"README.md: {rel} declares {declared_cells} cells, actual={actual_cells}"
+                    )
+            expected_colab = COLAB_REPO_URL_PREFIX + rel
+            if colab_url != expected_colab:
+                errors.append(
+                    f"README.md: {rel} has unexpected Colab URL {colab_url!r} "
+                    f"(expected {expected_colab!r})"
+                )
+        for missing_rel in sorted(expected_set - seen_rels):
+            errors.append(f"README.md: notebook {missing_rel} is missing from the README catalog")
+
+    return errors
+
+
 def validate_repository() -> list[str]:
     errors: list[str] = []
     notebooks = iter_notebooks()
     if not notebooks:
         errors.append("notebooks/: no .ipynb files found")
     notebook_names = {path.name for path in notebooks}
+    notebook_paths = {path.resolve() for path in notebooks}
 
     root_notebooks = sorted(ROOT.glob("*.ipynb"))
     if root_notebooks:
@@ -1952,10 +2254,11 @@ def validate_repository() -> list[str]:
         errors.append(f"repository root contains notebooks; move them under notebooks/: {names}")
 
     for path in notebooks:
-        errors.extend(validate_notebook(path, notebook_names))
+        errors.extend(validate_notebook(path, notebook_names, notebook_paths=notebook_paths))
 
     if notebooks:
         errors.extend(validate_catalog(notebooks))
+        errors.extend(validate_readme(notebooks))
 
     allowed_root_entries = {
         "README.md",

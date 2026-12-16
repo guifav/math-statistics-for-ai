@@ -345,6 +345,8 @@
       "pre_requisitos": [
         "0_2_algebra_linear_vetores",
         "0_3_algebra_linear_matrizes",
+        "0_6_probabilidade_fundamentos",
+        "0_7_probabilidade_avancada",
         "0_8_otimizacao_ml",
         "2_1_python_data_science",
         "2_2_eda_completa"

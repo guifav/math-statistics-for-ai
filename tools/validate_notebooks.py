@@ -34,10 +34,7 @@ BINARY_DATA_KEYS = frozenset(
     {"image/png", "image/jpeg", "application/pdf", "application/octet-stream"}
 )
 COLAB_REPO_URL_PREFIX = "https://colab.research.google.com/github/guifav/math-statistics-for-ai/blob/main/"
-# Adiada para Onda 3 apos merge de #85-#90 e recontagem final do README.md
-# (ex.: #89 alterou notebooks/05-dominios-aplicados/05D-series-temporais/5D_4_dl_series_temporais.ipynb
-# de 83 para 49 celulas, tornando desatualizados os totais de celulas e a contagem da linha de 5D_4 no README.md na main@6fa07db).
-ENABLE_README_CELL_COUNTS = False
+ENABLE_README_CELL_COUNTS = True
 
 # Generic placeholder phrases that indicate unfilled scaffolding. Matched case-
 # insensitive. Heuristic only flags these when they appear in code cells or when
